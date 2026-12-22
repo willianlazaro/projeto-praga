@@ -284,6 +284,7 @@ function startGame() {
    MAPA
 ========================== */
 let map;
+let comFundo = false;
 let blipMarker;
 const hubLayer = L.layerGroup();
 const camadaPais = {};   // iso -> camada do polígono
@@ -291,13 +292,18 @@ const marcasHub = {};    // "ISO:tipo" -> [marcadores]
 
 function initMap() {
   map = L.map('map', { center: [20, 0], zoom: 2.5, minZoom: 2.5, zoomSnap: 0.5, zoomControl: false, attributionControl: false, worldCopyJump: true });
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { noWrap: false }).addTo(map);
+  // Fundo: com chave da CARTO usa o mapa "Dark Matter"; sem chave, o jogo pinta os próprios países
+  comFundo = !!(P.CONFIG && P.CONFIG.chaveCarto);
+  if (comFundo) {
+    L.tileLayer('https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png?key=' + encodeURIComponent(P.CONFIG.chaveCarto), { noWrap: false }).addTo(map);
+  }
 
   L.geoJSON(P.GEO, {
     style: f => estiloPais(f.id),
     onEachFeature: (f, camada) => {
       camadaPais[f.id] = camada;
       camada.on('click', e => { L.DomEvent.stopPropagation(e); selecionarPais(f.id, e.latlng); });
+      camada.bindTooltip(P.MUNDO[f.id].nome, { sticky: true, direction: 'top', className: 'rotulo-pais', opacity: 1 });
     }
   }).addTo(map);
 
@@ -314,22 +320,29 @@ function misturar(c1, c2, t) {
   return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join('');
 }
 
+const COR_TERRA = '#1c2330';
+
 function estiloPais(iso) {
   const c = game.sim && game.sim.paises[iso];
   const sel = game.selectedCountry === iso;
-  if (!c) return { color: 'rgba(255,255,255,0.18)', weight: 0.6, fillOpacity: 0 };
+  const borda = comFundo ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.28)';
+  if (!c) return { color: borda, weight: 0.6, fillColor: COR_TERRA, fillOpacity: comFundo ? 0 : 1 };
   const fI = c.infectados / c.pop, fM = c.mortos / c.pop;
-  let op = 0;
-  if (c.infectados > 0) op = 0.12 + 0.5 * Math.sqrt(fI);
-  else if (c.jaInfectado) op = 0.05;
-  if (fM > 0) op = Math.max(op, 0.2 + 0.5 * fM);
-  return {
-    color: sel ? '#FFFFFF' : (c.fronteiraAberta ? 'rgba(255,255,255,0.18)' : '#ffd700'),
+  // intensidade 0..1 do vermelho (infecção) e do cinza (mortes)
+  let forca = 0;
+  if (c.infectados > 0) forca = 0.18 + 0.6 * Math.sqrt(fI);
+  else if (c.jaInfectado) forca = 0.06;
+  if (fM > 0) forca = Math.max(forca, 0.3 + 0.6 * fM);
+  forca = Math.min(0.9, forca);
+  const tinta = misturar('#ff1744', '#8a8a8a', Math.min(1, fM));
+  const base = {
+    color: sel ? '#FFFFFF' : (c.fronteiraAberta ? borda : '#ffd700'),
     weight: sel ? 2 : (c.fronteiraAberta ? 0.6 : 1.1),
-    dashArray: (!sel && !c.fronteiraAberta) ? '4 3' : null,
-    fillColor: misturar('#ff1744', '#7a7a7a', Math.min(1, fM)),
-    fillOpacity: Math.min(0.8, op)
+    dashArray: (!sel && !c.fronteiraAberta) ? '4 3' : null
   };
+  // com mapa de fundo: película translúcida; sem fundo: a própria cor do país
+  if (comFundo) return Object.assign(base, { fillColor: tinta, fillOpacity: forca * 0.85 });
+  return Object.assign(base, { fillColor: misturar(COR_TERRA, tinta, forca), fillOpacity: 1 });
 }
 
 function pintarPais(iso) { if (camadaPais[iso]) camadaPais[iso].setStyle(estiloPais(iso)); }

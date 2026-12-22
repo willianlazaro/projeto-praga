@@ -110,6 +110,8 @@ body.jogando .speed { display: flex; }
 .leaflet-container { font-family: 'Rajdhani', sans-serif; }
 .hub-icon.fechado .hub-icon-img { opacity: 0.22; filter: brightness(0) invert(1) grayscale(1); }
 .leaflet-interactive { cursor: crosshair; }
+.rotulo-pais { background: rgba(5,5,5,0.92); color: #FFF; border: 1px solid var(--border); border-radius: 5px; font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 0.95rem; padding: 2px 9px; box-shadow: 0 4px 14px #000; }
+.rotulo-pais::before { display: none; }
 
 /* Modal largo */
 .modal-card.largo { width: min(1120px, 96vw); max-height: 90vh; padding: 30px 34px; display: flex; flex-direction: column; }
