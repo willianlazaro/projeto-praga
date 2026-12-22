@@ -163,6 +163,7 @@
 
   <div id="mainGame">
     <div id="map"></div>
+    <div style="position: fixed; bottom: 3px; left: 0; width: 100%; text-align: center; font-size: 0.62rem; color: #666; z-index: 8000; pointer-events: none;">Mapa: Esri, HERE, Garmin, © OpenStreetMap</div>
 
     <div class="bottom-hud">
       <div class="hud-panel" style="grid-template-columns: 1fr 1fr; gap: 10px 30px;">
@@ -619,7 +620,10 @@
         worldCopyJump: true
       });
 
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { noWrap: false }).addTo(map);
+      // Mapa escuro da Esri (não pede chave). A CARTO passou a exigir chave de API em set/2026.
+      const esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/';
+      L.tileLayer(esri + 'World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { noWrap: false, maxNativeZoom: 16 }).addTo(map);
+      L.tileLayer(esri + 'World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { noWrap: false, maxNativeZoom: 16 }).addTo(map);
 
       hubLayer.addTo(map);
       renderHubs();
