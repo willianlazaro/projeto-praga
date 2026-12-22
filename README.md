@@ -1,0 +1,47 @@
+# Praga
+
+Jogo de estratégia para navegador: você cria um agente patogênico e tenta extinguir a humanidade antes que a cura fique pronta.
+
+Não precisa de build. Abra `index.html` num servidor estático qualquer (Vercel, GitHub Pages ou `python3 -m http.server`).
+
+## Estrutura
+
+| Caminho | O que é |
+|---|---|
+| `index.html` | Telas e painéis |
+| `css/praga.css` | Estilos |
+| `js/motor.js` | Simulação (sem DOM; roda também no Node) |
+| `js/interface.js` | Mapa, HUD, evolução, relatórios, fim de jogo |
+| `js/progresso.js` | Conquistas, desbloqueios e recordes (localStorage) |
+| `dados/regras.js` | **Todos os números de equilíbrio**: dificuldades, agentes, ameaça, cura, DNA |
+| `dados/caracteristicas.js` | Tabela de transmissões, sintomas e habilidades |
+| `dados/perfis.js` · `cenarios.js` · `conquistas.js` | Perfis do cientista, Cenário da Semana, conquistas |
+| `dados/mundo.js` · `mundo.geo.js` | 175 países (população, clima, renda, fronteiras, portos, aeroportos) e polígonos do mapa. **Gerados**, não edite à mão |
+| `ferramentas/gerar-mundo.mjs` | Gera os dois arquivos acima a partir do Natural Earth |
+| `ferramentas/simular.mjs` | Joga partidas automáticas para conferir o equilíbrio |
+
+## Balancear
+
+Edite `dados/regras.js` ou `dados/caracteristicas.js` e rode:
+
+```
+node ferramentas/simular.mjs 12            # 12 partidas por agente e dificuldade
+node ferramentas/simular.mjs 6 Normal Vírus --detalhe
+```
+
+O jogador automático é simples (espalha, adapta, depois mata), então trate as taxas de vitória como comparação entre versões, não como a dificuldade real para uma pessoa.
+
+## Regenerar o mundo
+
+Baixe `ne_110m_admin_0_countries.geojson` e `ne_110m_populated_places.geojson` de
+https://github.com/nvkelso/natural-earth-vector/tree/master/geojson e rode:
+
+```
+node ferramentas/gerar-mundo.mjs caminho/countries.geojson caminho/places.geojson
+```
+
+Portos extras, nomes em pt-BR e listas de clima ficam no topo do script.
+
+## Créditos de dados
+
+Fronteiras, populações e capitais: Natural Earth (domínio público). Mapa de fundo: CARTO / OpenStreetMap.

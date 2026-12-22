@@ -1,0 +1,809 @@
+/* =========================================================
+   INTERFACE — menus, mapa, HUD, evolução, relatórios e fim de jogo.
+   A simulação fica em js/motor.js; os números, em dados/.
+========================================================= */
+const P = window.PRAGA, M = P.Motor, R = P.REGRAS;
+const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const num = n => Math.round(n).toLocaleString('pt-BR');
+const pct = (f, casas) => (f * 100).toFixed(casas === undefined ? 0 : casas) + '%';
+
+/* =========================
+   ESTADO DA INTERFACE
+========================== */
+let game = {
+  started: false, name: '', type: '', diff: '', perfil: 'independente', semanal: null,
+  newsLog: [], sim: null,            // sim = estado do motor
+  selectedCountry: null,             // código ISO do país selecionado
+  vel: 1, pausaModal: false, tickHandle: null, lastRealTs: null, quadro: 0,
+  dataInicio: new Date(), abaEvo: 'transmissao'
+};
+const DIAS_POR_SEGUNDO = 1;           // em velocidade normal; "rápido" multiplica por 3
+const PASSO_MAX = 0.25;               // dias por passo do motor
+
+/* =========================
+   ÁUDIO (preservado)
+========================== */
+const audioSystem = {
+  tracks: [$('bgMusic1'), $('bgMusic2')],
+  currentTrackIndex: 0,
+  isMuted: true,
+  init() {
+    this.tracks.forEach(t => t.volume = 0);
+    this.tracks[0].addEventListener('ended', () => this.crossfadeTo(1));
+    this.tracks[1].addEventListener('ended', () => this.crossfadeTo(0));
+  },
+  crossfadeTo(nextIndex) {
+    this.tracks[this.currentTrackIndex].pause();
+    this.tracks[this.currentTrackIndex].currentTime = 0;
+    this.currentTrackIndex = nextIndex;
+    if (!this.isMuted) this.fadeIn(this.currentTrackIndex, 300);
+  },
+  fadeIn(index, duration = 300) {
+    const track = this.tracks[index];
+    const tocando = track.play();
+    if (tocando && tocando.catch) tocando.catch(() => {});
+    let vol = 0;
+    const fInt = setInterval(() => {
+      vol = Math.min(1, vol + 0.1);
+      track.volume = vol;
+      if (vol >= 1) clearInterval(fInt);
+    }, duration / 10);
+  },
+  toggleMute() {
+    this.isMuted = !this.isMuted;
+    if (this.isMuted) this.tracks.forEach(t => { t.volume = 0; t.pause(); });
+    else this.fadeIn(this.currentTrackIndex, 300);
+    return this.isMuted;
+  }
+};
+audioSystem.init();
+
+function toggleSoundManual() {
+  const muted = audioSystem.toggleMute();
+  $('soundBtnIcon').innerHTML = muted ?
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51c.66-1.24 1.03-2.65 1.03-4.15 0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>' :
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>';
+}
+
+/* =========================
+   WELCOME MODAL (preservado)
+========================== */
+let welcomePageIndex = 0;
+function navWelcome(dir) {
+  const pages = document.querySelectorAll('.w-page');
+  pages[welcomePageIndex].style.display = 'none';
+  welcomePageIndex += dir;
+  pages[welcomePageIndex].style.display = 'block';
+  $('btnWPrev').disabled = (welcomePageIndex === 0);
+  $('btnWNext').disabled = (welcomePageIndex === pages.length - 1);
+  $('wPageIndicator').innerText = `${welcomePageIndex + 1}/${pages.length}`;
+  if (welcomePageIndex === pages.length - 1) {
+    $('btnWClose').disabled = false;
+    $('btnWOk').disabled = false;
+  }
+}
+
+/* =========================
+   NOTÍCIAS
+========================== */
+const preGameNewsSource = [
+  "\"Cansamos de salvar um futuro que insiste em se destruir.\"",
+  "\"Quando o fato vira opinião, a ciência vira ruína.\"",
+  "\"O descrédito é o ácido que corrói as fundações do amanhã.\"",
+  "\"A ciência não vai cair. Ela vai simplesmente se calar.\"",
+  "\"Onde a crença vence a prova, o cientista se torna um fantasma.\"",
+  "\"Não há como curar um mundo que ama a própria ferida.\"",
+  "\"O laboratório está vazio porque a verdade se tornou indesejada.\"",
+  "\"A razão se retirou da sala. O colapso agora é livre.\"",
+  "\"Não somos mais guias, somos apenas testemunhas da queda.\""
+];
+let newsQueue = [];
+let newsTimeout;
+const ticker = { fila: [], inicio: 0, pri: 0 };
+
+function shuffleArray(array) {
+  for (let i = array.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [array[i], array[j]] = [array[j], array[i]];
+  }
+}
+
+function scheduleNextNews() {
+  if (game.started) return;
+  if (newsQueue.length === 0) { newsQueue = [...preGameNewsSource]; shuffleArray(newsQueue); }
+  registerNews(newsQueue.pop());
+  newsTimeout = setTimeout(scheduleNextNews, 20000 + Math.floor(Math.random() * 10001) + 10000);
+}
+
+function dataDoJogo() {
+  const d = new Date(game.dataInicio.getTime());
+  if (game.sim) d.setDate(d.getDate() + Math.floor(game.sim.dia));
+  return d;
+}
+function dataCurta(d) { return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' }); }
+
+// pri: 1 rotina · 2 importante · 3 urgente. Notícias urgentes furam a fila do letreiro.
+function registerNews(text, pri) {
+  pri = pri || 1;
+  if (game.started) game.newsLog.unshift({ date: dataCurta(dataDoJogo()), message: text });
+  const agora = performance.now();
+  if (agora - ticker.inicio > 7000 || pri > ticker.pri) mostrarNoLetreiro(text, pri);
+  else {
+    ticker.fila.push({ text, pri });
+    ticker.fila.sort((a, b) => b.pri - a.pri);
+    ticker.fila.length = Math.min(ticker.fila.length, 4);
+  }
+}
+
+function mostrarNoLetreiro(text, pri) {
+  const el = $('ticker');
+  ticker.inicio = performance.now(); ticker.pri = pri;
+  el.innerText = text.toUpperCase();
+  el.style.transition = 'none';
+  el.style.right = '-110%';
+  setTimeout(() => { el.style.transition = 'right 20s linear'; el.style.right = '125%'; }, 100);
+}
+
+setInterval(() => {
+  if (ticker.fila.length && performance.now() - ticker.inicio > 7000) {
+    const n = ticker.fila.shift();
+    mostrarNoLetreiro(n.text, n.pri);
+  }
+}, 1000);
+
+window.onload = () => {
+  registerNews("O descrédito à ciência tem levado muitos cientistas a se manifestarem contra essa tendência. Será que a ciência se revoltará em breve?");
+  setTimeout(scheduleNextNews, 22000);
+};
+
+function openNewsLog() {
+  $('newsEntries').innerHTML = game.newsLog.length
+    ? game.newsLog.map(e => `<div style="padding:10px; border-bottom:1px solid #333"><b style="color:var(--blue)">${e.date}</b>: ${esc(e.message)}</div>`).join('')
+    : '<p style="color:#888">Nenhuma manchete ainda.</p>';
+  openModal('newsLogModal');
+}
+
+/* =========================
+   MENUS E PREPARAÇÃO
+========================== */
+function iniciarLivre() { game.semanal = null; goToOptimization(); }
+
+function iniciarSemanal() {
+  game.semanal = P.cenarioDaSemana(new Date());
+  game.diff = 'Normal'; game.perfil = 'independente';
+  goToOptimization();
+}
+
+function goToOptimization() {
+  $('startMenu').classList.remove('active');
+  $('optiScreen').classList.add('active');
+}
+
+function initSetup() {
+  $('optiScreen').classList.remove('active');
+  $('selectionFlow').classList.add('active');
+  montarAgentes();
+  montarPerfis();
+  const faixa = $('cenarioFaixa');
+  if (game.semanal) {
+    const rec = P.Progresso.carregar().semanas[game.semanal.chave];
+    faixa.style.display = 'block';
+    faixa.innerHTML = `<b>CENÁRIO DA SEMANA · ${game.semanal.chave}</b><br>` +
+      game.semanal.mods.map(m => `• <b style="color:#FFF;font-family:Rajdhani,sans-serif;font-size:1rem;letter-spacing:0">${m.nome}:</b> ${m.desc}`).join('<br>') +
+      `<br><small style="color:#AAA">Nível Normal, sem perfil, mesmos sorteios para todos.${rec ? ' Seu recorde nesta semana: ' + num(rec) + ' pontos.' : ''}</small>`;
+  } else faixa.style.display = 'none';
+}
+
+const ICONES_AGENTE = { 'Bactéria': '🦠', 'Vírus': '🧬', 'Fungo': '🍄', 'Parasita': '🐛', 'Príon': '💎', 'Nano-Vírus': '🤖', 'Bio-Arma': '☢️' };
+const LEMAS_AGENTE = { 'Bactéria': 'Potencial versátil e ilimitado', 'Vírus': 'Agente de mutação rápida', 'Fungo': 'Esporos persistentes', 'Parasita': 'Hospedeiro oculto',
+  'Príon': 'Complexo e sutil', 'Nano-Vírus': 'Máquina fora de controle', 'Bio-Arma': 'Criado para matar' };
+
+function montarAgentes() {
+  $('gradeAgentes').innerHTML = Object.entries(R.agentes).map(([nome, ag]) => {
+    const livre = P.Progresso.agenteLiberado(nome);
+    if (!livre) {
+      const c = P.CONQUISTAS.find(x => x.id === P.AGENTES_BLOQUEADOS[nome]);
+      return `<div class="opt-box travado"><b>🔒 ${nome.toUpperCase()}</b><small>${LEMAS_AGENTE[nome]}</small><small class="regra">Libere com a conquista “${c.nome}”: ${c.desc}</small></div>`;
+    }
+    return `<div class="opt-box" onclick="setVar('type', '${nome}', this)"><b>${ICONES_AGENTE[nome]} ${nome.toUpperCase()}</b><small>${LEMAS_AGENTE[nome]}</small><small class="regra">${ag.regra}</small></div>`;
+  }).join('');
+  game.type = '';
+}
+
+function montarPerfis() {
+  $('gradePerfis').innerHTML = P.PERFIS.map(p => {
+    if (!P.Progresso.perfilLiberado(p)) {
+      const c = P.CONQUISTAS.find(x => x.id === p.desbloqueio);
+      return `<div class="opt-box travado"><b>🔒 ${p.nome.toUpperCase()}</b><small class="regra">Libere com a conquista “${c.nome}”: ${c.desc}</small></div>`;
+    }
+    return `<div class="opt-box ${p.id === 'independente' ? 'selected' : ''}" onclick="setVar('perfil', '${p.id}', this)"><b>${p.icone} ${p.nome.toUpperCase()}</b><small class="pro">${p.pro}</small><small class="contra">${p.contra}</small></div>`;
+  }).join('');
+  game.perfil = 'independente';
+}
+
+function setVar(key, val, el) {
+  game[key] = val;
+  el.parentElement.querySelectorAll('.opt-box').forEach(i => i.classList.remove('selected'));
+  el.classList.add('selected');
+}
+
+function runNextStep(btn, id, currentKey, errorDivId, message) {
+  const errorDiv = $(errorDivId);
+  if (!game[currentKey]) {
+    errorDiv.innerText = message;
+    errorDiv.style.opacity = '1';
+    setTimeout(() => errorDiv.style.opacity = '0', 3000);
+    return;
+  }
+  btn.closest('.setup-card').classList.remove('active');
+  $(id).classList.add('active');
+}
+
+function confirmarAgente(btn) {
+  // no Cenário da Semana, nível e perfil são fixos
+  runNextStep(btn, game.semanal ? 'setupName' : 'setupDiff', 'type', 'errorType', 'Você precisa selecionar um agente para avançar');
+}
+
+function startGame() {
+  game.name = $('nameIn').value.trim();
+  const errorDiv = $('errorName');
+  if (!game.name) {
+    errorDiv.innerText = "Você precisa nomear sua criação para avançar";
+    errorDiv.style.opacity = '1';
+    setTimeout(() => errorDiv.style.opacity = '0', 3000);
+    return;
+  }
+
+  game.sim = M.criar({
+    agente: game.type, dificuldade: game.diff, nome: game.name,
+    perfil: P.PERFIS.find(p => p.id === game.perfil) || null,
+    cenario: game.semanal, semente: game.semanal ? game.semanal.semente : undefined
+  });
+  game.dataInicio = new Date();
+  game.started = true;
+  clearTimeout(newsTimeout);
+
+  $('bgOverlay').style.opacity = '0';
+  $('selectionFlow').classList.remove('active');
+  $('mainGame').style.display = 'block';
+  $('unifiedTopBar').classList.replace('glass-bar', 'highlight-bar');
+
+  const vMap = { 'Bactéria': 'BACTERIANO', 'Vírus': 'VIRAL', 'Fungo': 'FÚNGICO', 'Parasita': 'PARASITÁRIO', 'Príon': 'PRIÔNICO', 'Nano-Vírus': 'NANOTECNOLÓGICO', 'Bio-Arma': 'BIOLÓGICO' };
+  registerNews(`SISTEMA DE ANIQUILAÇÃO BIO-TÁTICA ONLINE. VETOR ${vMap[game.type]} PRONTO. AGUARDANDO DISPERSÃO.`, 3);
+  updateHUD();
+
+  setTimeout(() => {
+    if (!map) initMap();
+    map.invalidateSize();
+    openModal('welcomeGameModal');
+  }, 100);
+}
+
+/* =========================
+   MAPA
+========================== */
+let map;
+let blipMarker;
+const hubLayer = L.layerGroup();
+const camadaPais = {};   // iso -> camada do polígono
+const marcasHub = {};    // "ISO:tipo" -> [marcadores]
+
+function initMap() {
+  map = L.map('map', { center: [20, 0], zoom: 2.5, minZoom: 2.5, zoomSnap: 0.5, zoomControl: false, attributionControl: false, worldCopyJump: true });
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { noWrap: false }).addTo(map);
+
+  L.geoJSON(P.GEO, {
+    style: f => estiloPais(f.id),
+    onEachFeature: (f, camada) => {
+      camadaPais[f.id] = camada;
+      camada.on('click', e => { L.DomEvent.stopPropagation(e); selecionarPais(f.id, e.latlng); });
+    }
+  }).addTo(map);
+
+  hubLayer.addTo(map);
+  renderHubs();
+  map.on('zoomend', () => { if (map.getZoom() < 3) map.removeLayer(hubLayer); else { hubLayer.addTo(map); reaplicarHubs(); } });
+  if (map.getZoom() < 3) map.removeLayer(hubLayer);
+  map.on('click', () => selecionarPais(null));
+}
+
+function misturar(c1, c2, t) {
+  const h = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+  const a = h(c1), b = h(c2);
+  return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join('');
+}
+
+function estiloPais(iso) {
+  const c = game.sim && game.sim.paises[iso];
+  const sel = game.selectedCountry === iso;
+  if (!c) return { color: 'rgba(255,255,255,0.18)', weight: 0.6, fillOpacity: 0 };
+  const fI = c.infectados / c.pop, fM = c.mortos / c.pop;
+  let op = 0;
+  if (c.infectados > 0) op = 0.12 + 0.5 * Math.sqrt(fI);
+  else if (c.jaInfectado) op = 0.05;
+  if (fM > 0) op = Math.max(op, 0.2 + 0.5 * fM);
+  return {
+    color: sel ? '#FFFFFF' : (c.fronteiraAberta ? 'rgba(255,255,255,0.18)' : '#ffd700'),
+    weight: sel ? 2 : (c.fronteiraAberta ? 0.6 : 1.1),
+    dashArray: (!sel && !c.fronteiraAberta) ? '4 3' : null,
+    fillColor: misturar('#ff1744', '#7a7a7a', Math.min(1, fM)),
+    fillOpacity: Math.min(0.8, op)
+  };
+}
+
+function pintarPais(iso) { if (camadaPais[iso]) camadaPais[iso].setStyle(estiloPais(iso)); }
+function pintarMapa() { Object.keys(camadaPais).forEach(pintarPais); }
+
+function renderHubs() {
+  Object.entries(P.MUNDO).forEach(([iso, d]) => {
+    d.hubs.forEach(hub => {
+      const aero = hub.tipo === 'aeroporto';
+      // se porto e aeroporto caem no mesmo ponto, desloca o avião para não sobrepor
+      const colado = aero && d.hubs.some(o => o.tipo === 'porto' && Math.abs(o.lat - hub.lat) < 0.4 && Math.abs(o.lng - hub.lng) < 0.4);
+      const icon = L.divIcon({ className: 'hub-icon', html: `<img src="${aero ? 'plane.svg' : 'anchor.svg'}" class="hub-icon-img" width="22" height="22" alt="">`, iconSize: [24, 24] });
+      const marker = L.marker([hub.lat + (colado ? 0.7 : 0), hub.lng + (colado ? 0.7 : 0)], { icon, title: `${aero ? 'Aeroporto' : 'Porto'}: ${hub.cidade}` }).addTo(hubLayer);
+      marker.on('click', e => { L.DomEvent.stopPropagation(e); selecionarPais(iso, { lat: hub.lat, lng: hub.lng }); });
+      (marcasHub[iso + ':' + hub.tipo] = marcasHub[iso + ':' + hub.tipo] || []).push(marker);
+    });
+  });
+}
+
+function apagarHub(iso, tipo) {
+  (marcasHub[iso + ':' + tipo] || []).forEach(m => { const el = m.getElement(); if (el) el.classList.add('fechado'); m._fechado = true; });
+}
+// marcadores recriados pelo Leaflet ao voltar o zoom perdem a classe: reaplica
+function reaplicarHubs() {
+  Object.values(marcasHub).forEach(l => l.forEach(m => { if (m._fechado) { const el = m.getElement(); if (el) el.classList.add('fechado'); } }));
+}
+
+/* =========================
+   SELEÇÃO DE PAÍS / DISPERSÃO
+========================== */
+function selecionarPais(iso, latlng) {
+  const anterior = game.selectedCountry;
+  game.selectedCountry = iso;
+  if (anterior) pintarPais(anterior);
+  const btn = $('btnWorld');
+
+  if (!iso) {
+    btn.innerText = 'MUNDO';
+    if (blipMarker) { map.removeLayer(blipMarker); blipMarker = null; }
+    map.closePopup();
+    return;
+  }
+
+  const c = game.sim.paises[iso];
+  btn.innerText = c.nome.toUpperCase();
+  pintarPais(iso);
+
+  if (!game.sim.iniciada) {
+    const ponto = latlng || { lat: P.MUNDO[iso].lat, lng: P.MUNDO[iso].lng };
+    if (blipMarker) map.removeLayer(blipMarker);
+    blipMarker = L.marker(ponto, { icon: L.divIcon({ className: 'bio-blip', iconSize: [15, 15] }), interactive: false }).addTo(map);
+    const popupContent = `
+      <div class="dispersal-box">
+        <p>Deseja iniciar a dispersão do agente ${M.artigo(c.nome)} <b>${c.nome}</b>?<br><small style="color:#AAA">${rotuloClima(c.clima)} · renda ${rotuloRenda(c.renda)} · ${num(c.pop)} hab.</small></p>
+        <div class="dispersal-actions">
+          <button class="btn-mini" onclick="confirmInfection()">SIM</button>
+          <button class="btn-mini" onclick="map.closePopup()">NÃO</button>
+        </div>
+      </div>`;
+    L.popup({ closeButton: false, offset: [0, -10] }).setLatLng(ponto).setContent(popupContent).openOn(map);
+  }
+}
+
+function confirmInfection() {
+  const iso = game.selectedCountry;
+  if (!iso || game.sim.iniciada) return;
+  M.liberar(game.sim, iso);
+  map.closePopup();
+  if (blipMarker) { map.removeLayer(blipMarker); blipMarker = null; }
+
+  const c = game.sim.paises[iso];
+  $('dispersedText').innerHTML =
+    `O agente <b>${esc(game.name)}</b> foi liberado ${M.artigo(c.nome)} <b>${c.nome}</b> e já contaminou sua primeira vítima.<br><br>
+     <b>Tempo e ritmo:</b> o começo é lento. O DNA chega quando os infectados de um país sobem uma ordem de grandeza (10, 100, 1 mil...). Use o botão <b>EVOLUIR</b> para gastá-lo, e os controles no canto superior direito para pausar ou acelerar.`;
+  openModal('dispersedModal');
+
+  document.body.classList.add('jogando');
+  processarEventos();
+  pintarMapa();
+  updateHUD();
+  startTickLoop();
+}
+
+/* =========================
+   LAÇO DO JOGO
+========================== */
+function startTickLoop() {
+  if (game.tickHandle) clearInterval(game.tickHandle);
+  game.lastRealTs = null;
+  game.tickHandle = setInterval(gameTick, 200);
+}
+
+function definirVelocidade(v) {
+  game.vel = v;
+  document.querySelectorAll('#velocidade button').forEach(b => b.classList.toggle('on', +b.dataset.vel === v));
+}
+
+function gameTick() {
+  const s = game.sim;
+  if (!s || !s.iniciada || s.fim) return;
+  const now = performance.now();
+  if (game.lastRealTs === null) game.lastRealTs = now;
+  // dt real em segundos (limitado para não explodir se a aba travar)
+  const dtSec = Math.max(0, Math.min(0.5, (now - game.lastRealTs) / 1000));
+  game.lastRealTs = now;
+  if (game.pausaModal || game.vel === 0) return;
+
+  let dias = dtSec * DIAS_POR_SEGUNDO * game.vel;
+  while (dias > 1e-9 && !s.fim) {
+    const passo = Math.min(PASSO_MAX, dias);
+    M.passo(s, passo);
+    dias -= passo;
+  }
+  processarEventos();
+  updateHUD();
+  if (++game.quadro % 5 === 0) pintarMapa();
+}
+
+function processarEventos() {
+  const s = game.sim;
+  const eventos = s.eventos.splice(0);
+  eventos.forEach(e => {
+    if (e.tipo === 'noticia') registerNews(e.texto, e.pri);
+    else if (e.tipo === 'pais' || e.tipo === 'extinto') pintarPais(e.iso);
+    else if (e.tipo === 'fechou') {
+      if (e.qual === 'fronteira') pintarPais(e.iso); else apagarHub(e.iso, e.qual);
+    }
+    else if (e.tipo === 'carta') mostrarCarta();
+    else if (e.tipo === 'cartaExpirou') { mostrarCarta(); aviso(`Decisão expirada: +${R.carta.dnaSeExpirar} de DNA.`); }
+    else if (e.tipo === 'oferta') aviso(`Oferta do laboratório: <b>${e.nome}</b> com desconto. Abra EVOLUIR.`, 'ouro');
+    else if (e.tipo === 'bolsa') aviso(`Bolsa de emergência: +${e.dna} de DNA por falta de progresso.`);
+    else if (e.tipo === 'deriva') aviso(`Deriva espontânea: ${{ c: 'Contágio', v: 'Visibilidade', l: 'Letalidade' }[e.attr]} ${e.delta > 0 ? '+' : ''}${e.delta}.`);
+    else if (e.tipo === 'fim') fimDeJogo();
+  });
+  if (s.carta) atualizarPrazoCarta();
+}
+
+/* =========================
+   HUD
+========================== */
+function updateHUD() {
+  const s = game.sim;
+  if (!s) return;
+  const inf = s.tot.infectados;
+  $('valInfected').innerText = num(inf > 0 && inf < 1 ? 1 : inf);
+  $('valCured').innerText = num(s.tot.curados);
+  $('valDead').innerText = num(s.tot.mortos);
+  $('valVax').innerText = num(s.tot.vacinados);
+  $('valDNA').innerText = num(s.dna);
+  const el = $('valThreat');
+  el.innerText = R.niveis[s.nivel];
+  el.style.color = ['#FFF', '#00e676', '#ffd700', '#ff9100', '#ff1744'][s.nivel];
+  $('valCura').innerText = s.curaPronta ? 'PRONTA' : pct(s.cura);
+  $('barCura').style.width = pct(s.cura);
+  $('valVacina').innerText = s.vacinaPronta ? 'PRONTA' : pct(s.vacina);
+  $('barVacina').style.width = pct(s.vacina);
+  $('relogioData').innerText = dataCurta(dataDoJogo());
+  $('relogioDia').innerText = 'DIA ' + Math.floor(s.dia);
+  $('btnEvo').classList.toggle('tem-oferta', !!s.oferta);
+}
+
+function aviso(html, classe) {
+  const el = document.createElement('div');
+  el.className = 'aviso ' + (classe || '');
+  el.innerHTML = html;
+  const caixa = $('avisos');
+  caixa.appendChild(el);
+  while (caixa.children.length > 4) caixa.firstChild.remove();   // no máximo 4 avisos na tela
+  setTimeout(() => el.remove(), 7000);
+}
+
+/* =========================
+   CARTÃO DE DECISÃO
+========================== */
+function mostrarCarta() {
+  const s = game.sim, cx = $('cartaDecisao');
+  if (!s.carta) { cx.style.display = 'none'; return; }
+  cx.innerHTML = `<h4>AGENTE CHEGOU: ${esc(s.carta.pais.toUpperCase())}</h4><div class="prazo" id="cartaPrazo"></div>` +
+    s.carta.opcoes.map((o, i) => `<button onclick="escolherCarta(${i})"><b>${o.titulo}</b>${o.texto}</button>`).join('');
+  cx.style.display = 'block';
+  atualizarPrazoCarta();
+}
+
+function atualizarPrazoCarta() {
+  const s = game.sim, el = $('cartaPrazo');
+  if (el && s.carta) el.innerText = `Escolha em ${Math.max(0, Math.ceil(s.carta.expira - s.dia))} dias. Sem escolha: +${R.carta.dnaSeExpirar} de DNA.`;
+}
+
+function escolherCarta(i) {
+  M.resolverCarta(game.sim, i);
+  mostrarCarta();
+  processarEventos();
+  updateHUD();
+}
+
+/* =========================
+   EVOLUÇÃO
+========================== */
+const NOME_RAMO = { transmissao: 'TRANSMISSÃO', sintomas: 'SINTOMAS', habilidades: 'HABILIDADES' };
+
+function chipsDe(e) {
+  const out = [];
+  const add = (txt, tipo) => out.push(`<span class="chip ${tipo}">${txt}</span>`);
+  const sinal = v => (v > 0 ? '+' : '−') + Math.abs(v);
+  if (e.c) add('Contágio ' + sinal(e.c), 'bom');
+  if (e.l) add('Letalidade ' + sinal(e.l), 'bom');
+  if (e.v) add('Visibilidade ' + sinal(e.v), e.v > 0 ? 'ruim' : 'bom');
+  if (e.terra) add('Terra +' + Math.round(e.terra * 100) + '%', 'neutro');
+  if (e.ar) add('Ar +' + Math.round(e.ar * 100) + '%', 'neutro');
+  if (e.mar) add('Mar +' + Math.round(e.mar * 100) + '%', 'neutro');
+  if (e.frio) add('Clima frio +' + Math.round(e.frio * 100) + '%', 'neutro');
+  if (e.arido) add('Clima árido +' + Math.round(e.arido * 100) + '%', 'neutro');
+  if (e.tropical) add('Clima tropical +' + Math.round(e.tropical * 100) + '%', 'neutro');
+  if (e.rica) add('Países ricos +' + Math.round(e.rica * 100) + '%', 'neutro');
+  if (e.cap) add('Genoma +' + e.cap, 'bom');
+  if (e.atraso) add('Derruba ' + Math.round(e.atraso * (game.sim.agente.atraso || 1) * 100) + '% da pesquisa', 'bom');
+  if (e.pesquisa) add('Cura ' + Math.round(e.pesquisa * 100) + '% mais lenta', 'bom');
+  if (e.vacina) add('Vacina ' + Math.round(e.vacina * 100) + '% mais lenta', 'bom');
+  if (e.vazaFronteira) add('Fura fronteira fechada', 'neutro');
+  if (e.vazaPorto) add('Fura porto fechado', 'neutro');
+  if (e.vazaAeroporto) add('Fura aeroporto fechado', 'neutro');
+  return out.join('');
+}
+
+function abrirEvolucao() {
+  if (!game.sim || !game.sim.iniciada) { aviso('Libere o agente em um país primeiro.'); return; }
+  renderEvolucao();
+  openModal('evolucaoModal');
+}
+
+function barraAttr(rotulo, atual, alvo, max, cor) {
+  const a = Math.min(100, atual / max * 100), b = Math.min(100, alvo / max * 100);
+  const seta = Math.abs(alvo - atual) > 0.05 ? ` <small style="color:#999">→ ${alvo.toFixed(0)}</small>` : '';
+  return `<div class="attr-linha"><span>${rotulo}</span><div class="barra"><em style="width:${b}%;background:${cor}"></em><i style="width:${a}%;background:${cor}"></i></div><b>${atual.toFixed(1)}${seta}</b></div>`;
+}
+
+function renderEvolucao() {
+  const s = game.sim, a = s.attr, alvo = s.alvo;
+  const T = M.tabela();
+  const livre = a.cap - a.usado;
+  const pm = M.podeMutar(s);
+
+  let html = `<h2 class="titulo" style="color:var(--blue)">EVOLUÇÃO · ${esc(s.nome.toUpperCase())}</h2>
+    <div class="sub">${ICONES_AGENTE[s.agenteNome]} ${s.agenteNome} — ${s.agente.regra}</div>
+    <div class="evo-topo">
+      <div>
+        ${barraAttr('CONTÁGIO', a.c, alvo.c, 40, 'var(--red)')}
+        ${barraAttr('VISIBILIDADE', a.v, alvo.v, 40, 'var(--gold)')}
+        ${barraAttr('LETALIDADE', a.l, alvo.l, 60, '#FFFFFF')}
+        <small style="color:#888">Barra clara: valor depois da incubação (${M.incubacao(s).toFixed(0)} dias).</small>
+      </div>
+      <div class="genoma-caixa">
+        <div class="linha"><span>DNA</span><b style="color:var(--blue)">${num(s.dna)}</b></div>
+        <div class="linha"><span>GENOMA</span><b>${a.usado} / ${a.cap} <small style="color:#999">(${livre} livre)</small></b></div>
+        <div class="barra"><i style="width:${Math.min(100, a.usado / a.cap * 100)}%;background:var(--green)"></i></div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:12px;">
+          <small style="margin:0">Mutação forçada: derruba ${Math.round(R.mutacaoForcada.atraso * (s.agente.atraso || 1) * 100)}% da cura e da vacina. Encarece a cada uso.</small>
+          <button class="btn-acao" ${pm.ok ? '' : 'disabled'} title="${pm.ok ? '' : pm.motivo}" onclick="evo('mutar')">${M.custoMutacao(s)} DNA</button>
+        </div>
+      </div>
+    </div>`;
+
+  if (s.oferta) {
+    const o = T[s.oferta.id], po = M.podeEvoluir(s, o.id);
+    html += `<div class="oferta-faixa"><div><b>OFERTA DO LABORATÓRIO</b> — ${o.nome} com ${Math.round(M.descontoOferta(s) * 100)}% de desconto.<br>
+      <small style="color:#BBB">Você está há ${s.diasParado} dias sem evoluir. O desconto cresce com o tempo parado e com o avanço da cura, e some quando você evoluir qualquer coisa.</small></div>
+      <button class="btn-acao" ${po.ok ? '' : 'disabled'} title="${po.ok ? '' : po.motivo}" onclick="evo('evoluir','${o.id}')">${M.custo(s, o.id)} DNA</button></div>`;
+  }
+
+  html += `<div class="abas">${Object.keys(NOME_RAMO).map(r => `<button class="${game.abaEvo === r ? 'on' : ''}" onclick="trocarAba('${r}')">${NOME_RAMO[r]}</button>`).join('')}</div>
+    <div class="modal-scroll"><div class="grade-carac">`;
+
+  const ordemSit = { ativa: 0, incubando: 0, dormente: 1, disponivel: 2, bloqueada: 3 };
+  P.CARACTERISTICAS.filter(c => c.ramo === game.abaEvo)
+    .map(c => ({ c, sit: M.situacao(s, c.id) }))
+    .sort((x, y) => ordemSit[x.sit] - ordemSit[y.sit] || x.c.custo - y.c.custo)
+    .forEach(({ c, sit }) => {
+      const ofertada = s.oferta && s.oferta.id === c.id;
+      let estado = '', botoes = '';
+      if (sit === 'disponivel') {
+        const p = M.podeEvoluir(s, c.id);
+        estado = p.ok ? '' : p.motivo;
+        botoes = `<button class="btn-acao" ${p.ok ? '' : 'disabled'} onclick="evo('evoluir','${c.id}')">Evoluir · ${M.custo(s, c.id)} DNA</button>`;
+      } else if (sit === 'bloqueada') {
+        estado = 'Requer: ' + c.requer.map(r => T[r].nome).join(' ou ');
+      } else if (sit === 'dormente') {
+        const p = M.podeReativar(s, c.id);
+        estado = p.ok ? 'DORMENTE' : 'DORMENTE · ' + p.motivo;
+        botoes = `<button class="btn-acao" ${p.ok ? '' : 'disabled'} onclick="evo('reativar','${c.id}')">Reativar · ${M.custoReativar(s, c.id)} DNA</button>`;
+      } else {
+        const falta = M.incubacao(s) - (s.dia - s.possui[c.id].desde);
+        estado = sit === 'incubando' ? `INCUBANDO · ${Math.ceil(falta)} dias` : 'ATIVA';
+        if (M.podeDormir(s, c.id).ok) botoes = `<button class="btn-acao sec" onclick="evo('dormir','${c.id}')" title="Libera ${c.tam} de espaço e remove os efeitos. Não devolve DNA.">Pôr para dormir</button>`;
+      }
+      html += `<div class="carac ${sit} ${ofertada ? 'ofertada' : ''}">
+        <div class="cab"><b>${c.nome}</b><span>${c.tam ? 'ESPAÇO ' + c.tam : 'SEM ESPAÇO'}</span></div>
+        <p>${c.desc}</p>
+        <div class="chips">${chipsDe(c.efeitos)}</div>
+        <div class="rodape"><span class="estado">${estado}</span>${botoes}</div>
+      </div>`;
+    });
+
+  html += '</div></div>';
+  $('evoConteudo').innerHTML = html;
+}
+
+function trocarAba(r) { game.abaEvo = r; renderEvolucao(); }
+
+function evo(acao, id) {
+  const s = game.sim;
+  const res = acao === 'evoluir' ? M.evoluir(s, id) : acao === 'dormir' ? M.dormir(s, id) : acao === 'reativar' ? M.reativar(s, id) : M.mutar(s);
+  if (!res.ok) aviso(res.motivo);
+  processarEventos();
+  updateHUD();
+  renderEvolucao();
+}
+
+/* =========================
+   RELATÓRIOS (botão MUNDO)
+========================== */
+const rotuloClima = c => ({ tropical: 'Tropical', temperado: 'Temperado', arido: 'Árido', frio: 'Frio' }[c]);
+const rotuloRenda = r => ({ alta: 'alta', media: 'média', baixa: 'baixa' }[r]);
+const VIA = { inicial: 'paciente zero', terra: 'por terra', ar: 'pelo ar', mar: 'pelo mar', esporos: 'por esporos', salto: 'por terra' };
+
+function handleWorldClick() {
+  if (!game.sim) return;
+  $('relatorioConteudo').innerHTML = game.selectedCountry ? relatorioPais(game.selectedCountry) : relatorioMundo();
+  openModal('relatorioModal');
+}
+
+function situacaoRota(tem, aberto) {
+  if (!tem) return '<b class="apagado">não tem</b>';
+  return aberto ? '<b class="aberto">aberto</b>' : '<b class="fechado-txt">fechado</b>';
+}
+
+function relatorioPais(iso) {
+  const s = game.sim, c = s.paises[iso];
+  const apt = M.aptidao(s, c);
+  const vizinhos = c.vizinhos.map(v => {
+    const n = s.paises[v];
+    const cor = n.colapso >= 3 ? '#777' : n.infectados > 0 ? 'var(--red)' : n.jaInfectado ? 'var(--gold)' : '#CCC';
+    return `<a href="#" style="color:${cor}" onclick="verPais('${v}');return false;">${n.nome}</a>`;
+  }).join(', ') || 'nenhum (ilha)';
+  const status = c.colapso >= 3 ? 'Sem sobreviventes' : c.colapso === 2 ? 'Governo em colapso' : c.colapso === 1 ? 'Saúde em colapso' : c.infectados > 0 ? 'Surto ativo' : c.jaInfectado ? 'Surto encerrado' : 'Sem casos';
+  return `<h2 class="titulo" style="color:var(--red)">RELATÓRIO TÁTICO · ${c.nome.toUpperCase()}</h2>
+    <div class="sub">${status}${c.jaInfectado ? ` · agente chegou no dia ${Math.floor(c.diaInfeccao)} (${VIA[c.via] || c.via})` : ''}</div>
+    <div class="ficha">
+      <div><span>POPULAÇÃO</span><b>${num(c.pop)}</b></div>
+      <div><span>INFECTADOS</span><b style="color:var(--red)">${num(c.infectados)} <small>(${pct(c.infectados / c.pop, 1)})</small></b></div>
+      <div><span>MORTOS</span><b>${num(c.mortos)} <small>(${pct(c.mortos / c.pop, 1)})</small></b></div>
+      <div><span>SAUDÁVEIS</span><b>${num(M.saudaveis(c))}</b></div>
+      <div><span>CURADOS</span><b style="color:var(--green)">${num(c.curados)}</b></div>
+      <div><span>VACINADOS</span><b style="color:var(--blue)">${num(c.vacinados)}</b></div>
+    </div>
+    <div class="ficha">
+      <div><span>CLIMA</span><b>${rotuloClima(c.clima)}</b></div>
+      <div><span>RENDA</span><b>${rotuloRenda(c.renda)}</b></div>
+      <div><span>APTIDÃO DO AGENTE AQUI</span><b style="color:${apt >= 0.9 ? 'var(--green)' : apt >= 0.6 ? 'var(--gold)' : 'var(--red)'}">${pct(apt)}</b></div>
+      <div><span>AEROPORTO</span>${situacaoRota(c.temAeroporto, c.aeroportoAberto)}</div>
+      <div><span>PORTO</span>${situacaoRota(c.temPorto, c.portoAberto)}</div>
+      <div><span>FRONTEIRA TERRESTRE</span>${situacaoRota(c.vizinhos.length > 0, c.fronteiraAberta)}</div>
+    </div>
+    <p style="line-height:1.5"><b>Vizinhos:</b> ${vizinhos}</p>
+    <p style="color:#888; margin-top:10px; font-size:0.9rem">Aptidão: quanto do crescimento normal o agente consegue neste clima e nível de renda. Habilidades de adaptação aumentam esse valor.</p>`;
+}
+
+function verPais(iso) {
+  selecionarPais(iso);
+  $('relatorioConteudo').innerHTML = relatorioPais(iso);
+}
+
+function relatorioMundo() {
+  const s = game.sim;
+  const ativos = s.lista.filter(c => c.jaInfectado).sort((a, b) => b.infectados - a.infectados || b.mortos - a.mortos);
+  const limpos = s.lista.length - ativos.length;
+  const fechA = s.lista.filter(c => c.temAeroporto && !c.aeroportoAberto).length, totA = s.lista.filter(c => c.temAeroporto).length;
+  const fechP = s.lista.filter(c => c.temPorto && !c.portoAberto).length, totP = s.lista.filter(c => c.temPorto).length;
+  const linhas = ativos.slice(0, 40).map(c => `<tr class="clicavel" onclick="verPais('${c.iso}')"><td>${c.nome}</td><td style="color:var(--red)">${num(c.infectados)}</td><td>${pct(c.infectados / c.pop)}</td><td>${num(c.mortos)}</td><td>${c.aeroportoAberto || !c.temAeroporto ? '' : '✈️✕ '}${c.portoAberto || !c.temPorto ? '' : '⚓✕ '}${c.fronteiraAberta ? '' : '🚧'}</td></tr>`).join('');
+  return `<h2 class="titulo" style="color:var(--red)">PANORAMA GLOBAL</h2>
+    <div class="sub">Dia ${Math.floor(s.dia)} · ${dataCurta(dataDoJogo())}${s.cenario ? ' · Cenário ' + s.cenario.chave : ''}</div>
+    <div class="ficha">
+      <div><span>PAÍSES ATINGIDOS</span><b>${ativos.length} / ${s.lista.length}</b></div>
+      <div><span>PAÍSES LIMPOS</span><b>${limpos}</b></div>
+      <div><span>SEM SOBREVIVENTES</span><b>${s.est.paisesExtintos}</b></div>
+      <div><span>SAUDÁVEIS NO MUNDO</span><b>${num(s.tot.saudaveis)}</b></div>
+      <div><span>AEROPORTOS FECHADOS</span><b>${fechA} / ${totA}</b></div>
+      <div><span>PORTOS FECHADOS</span><b>${fechP} / ${totP}</b></div>
+      <div><span>CURA</span><b style="color:var(--green)">${s.curaPronta ? 'em distribuição' : pct(s.cura, 1)}</b></div>
+      <div><span>VACINA</span><b style="color:var(--blue)">${s.vacinaPronta ? 'em distribuição' : pct(s.vacina, 1)}</b></div>
+    </div>
+    ${ativos.length ? `<table class="tabela"><tr><th>PAÍS</th><th>INFECTADOS</th><th>%</th><th>MORTOS</th><th>ROTAS</th></tr>${linhas}</table>` : '<p style="color:#888">Nenhum país atingido ainda. Clique em um país no mapa para começar.</p>'}
+    ${ativos.length > 40 ? `<p style="color:#888; margin-top:8px">Mostrando os 40 países com mais infectados.</p>` : ''}`;
+}
+
+/* =========================
+   CONQUISTAS
+========================== */
+function abrirConquistas() {
+  const d = P.Progresso.carregar();
+  const lista = P.CONQUISTAS.map(c => {
+    const feita = !!d.conquistas[c.id], lib = P.Progresso.oQueLibera(c.id);
+    return `<div class="conq ${feita ? 'feita' : ''}"><span class="marca">${feita ? '✅' : '⬜'}</span><b>${c.nome}</b>
+      <small>${c.desc}${lib ? ` <span class="libera">Libera ${lib}.</span>` : ''}${feita ? ` <span style="color:#666">(${d.conquistas[c.id]})</span>` : ''}</small></div>`;
+  }).join('');
+  const feitas = Object.keys(d.conquistas).length;
+  $('conquistasConteudo').innerHTML = `<h2 class="titulo" style="color:var(--gold)">CONQUISTAS</h2>
+    <div class="sub">${feitas} de ${P.CONQUISTAS.length} · ${d.partidas} partidas · ${d.vitorias} vitórias · recorde ${num(d.recorde)} pontos</div>
+    ${lista}
+    <div style="text-align:center">
+      <button class="link" onclick="P.Progresso.liberarTudo(${!d.tudoLiberado}); abrirConquistas();">${d.tudoLiberado ? 'Voltar a bloquear o que não foi conquistado' : 'Liberar tudo (modo teste)'}</button>
+      <button class="link" onclick="if (confirm('Apagar conquistas e recordes deste navegador?')) { P.Progresso.apagar(); abrirConquistas(); }">Apagar progresso</button>
+    </div>`;
+  openModal('conquistasModal');
+}
+
+/* =========================
+   FIM DE JOGO
+========================== */
+function fimDeJogo() {
+  const s = game.sim;
+  clearInterval(game.tickHandle);
+  pintarMapa(); updateHUD();
+  $('cartaDecisao').style.display = 'none';
+  const r = M.resumo(s);
+  const { novas, recorde } = P.Progresso.registrar(r);
+
+  const textos = {
+    extincao: ['EXTINÇÃO', 'var(--red)', `Não restou ninguém. <b>${esc(s.nome)}</b> silenciou a humanidade em ${Math.floor(s.dia)} dias.`],
+    cura: ['ERRADICADA', 'var(--green)', `A cura chegou antes do fim. <b>${esc(s.nome)}</b> virou nota de rodapé nos livros de medicina.`],
+    queimou: ['SEM HOSPEDEIROS', 'var(--gold)', `<b>${esc(s.nome)}</b> matou mais rápido do que conseguiu se espalhar. Os sobreviventes nunca foram infectados.`],
+    sumiu: ['DESAPARECEU', 'var(--gold)', `<b>${esc(s.nome)}</b> sumiu sem deixar rastro.`]
+  }[r.motivo];
+
+  $('fimConteudo').innerHTML = `<div class="fim-titulo" style="color:${textos[1]}">${textos[0]}</div>
+    <p style="font-size:1.15rem; line-height:1.5; color:#EEE">${textos[2]}</p>
+    <div class="ficha" style="text-align:left">
+      <div><span>PONTOS</span><b style="color:var(--gold)">${num(r.pontos)}${recorde ? ' · RECORDE' : ''}</b></div>
+      <div><span>DURAÇÃO</span><b>${Math.floor(r.dia)} dias</b></div>
+      <div><span>MORTOS</span><b>${num(r.mortos)} <small>(${pct(r.mortos / r.popTotal, 1)})</small></b></div>
+      <div><span>PAÍSES ATINGIDOS</span><b>${r.paisesInfectados} / ${r.totalPaises}</b></div>
+      <div><span>TERRA · AR · MAR</span><b>${r.viaTerra} · ${r.viaAr} · ${r.viaMar}</b></div>
+      <div><span>EVOLUÇÕES</span><b>${r.evolucoes}</b></div>
+      <div><span>CURADOS</span><b>${num(r.curados)}</b></div>
+      <div><span>VACINADOS</span><b>${num(r.vacinados)}</b></div>
+    </div>
+    ${novas.length ? `<div style="text-align:left; margin-top:6px"><b style="color:var(--gold); font-family:Orbitron; font-size:0.75rem; letter-spacing:1px">NOVAS CONQUISTAS</b>${novas.map(c => {
+      const lib = P.Progresso.oQueLibera(c.id);
+      return `<div class="conq feita"><span class="marca">✅</span><b>${c.nome}</b><small>${c.desc}${lib ? ` <span class="libera">Liberou ${lib}.</span>` : ''}</small></div>`;
+    }).join('')}</div>` : ''}
+    <div style="margin-top:22px">
+      <button class="btn-main" onclick="location.reload()">Jogar de novo</button>
+      <button class="btn-main" onclick="closeModal()">Ver o mapa</button>
+    </div>`;
+  openModal('fimModal');
+}
+
+/* =========================
+   BOTÃO MUNDO / MODAIS
+========================== */
+function openModal(id) {
+  document.querySelectorAll('.overlay').forEach(o => o.style.display = 'none');
+  $(id).style.display = 'flex';
+  game.pausaModal = true;   // o tempo para enquanto um painel está aberto
+}
+
+function closeModal() {
+  document.querySelectorAll('.overlay').forEach(o => o.style.display = 'none');
+  game.pausaModal = false;
+  game.lastRealTs = null;
+}
+
+// Tecla de espaço pausa/retoma; Esc fecha painéis
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space' && game.sim && game.sim.iniciada) { e.preventDefault(); definirVelocidade(game.vel === 0 ? 1 : 0); }
+  if (e.code === 'Escape' && !$('welcomeGameModal').style.display.includes('flex')) closeModal();
+});
