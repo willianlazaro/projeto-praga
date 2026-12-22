@@ -293,6 +293,7 @@
       if (via !== 'inicial' && !s.carta && s.dia - s.ultimaCarta >= R.carta.intervaloDias) criarCarta(s, c);
     }
     c.infectados += 1;
+    s.tot.infectados += 1; s.tot.saudaveis = Math.max(0, s.tot.saudaveis - 1);
     return true;
   }
 
@@ -322,7 +323,11 @@
     if (op.id === 'dna') ganharDna(s, R.dnaAgora);
     else if (op.id === 'foco') c.focoAte = s.dia + R.focoDias;
     else if (op.id === 'discreto') c.discreto = R.discretoMult;
-    else if (op.id === 'sabotagem') { s.cura = Math.max(0, s.cura - R.sabotagem); s.marcoCura = Math.min(s.marcoCura, Math.floor(s.cura * 4)); }
+    else if (op.id === 'sabotagem') {
+      s.cura = Math.max(0, s.cura - R.sabotagem);
+      s.marcoCura = Math.min(s.marcoCura, Math.floor(s.cura * 4));
+      if (s.curaPronta && s.cura < 1) { s.curaPronta = false; noticia(s, `LOTES DA CURA CONTAMINADOS. DISTRIBUIÇÃO INTERROMPIDA.`, 3); }
+    }
     else if (op.id === 'salto') {
       const livres = c.vizinhos.map(v => s.paises[v]).filter(v => !v.jaInfectado);
       if (livres.length) semear(s, livres[Math.floor(s.rng() * livres.length)], 'salto');
@@ -601,7 +606,6 @@
     if (!c) return false;
     s.iniciada = true; s.origem = iso; s.dia = 0; s.diaInt = 0;
     semear(s, c, 'inicial');
-    s.tot.infectados = 1; s.tot.saudaveis -= 1;
     noticia(s, `SURTO INICIADO. PACIENTE ZERO IDENTIFICADO ${artigo(c.nome).toUpperCase()} ${c.nome.toUpperCase()}.`, 3);
     return true;
   }
