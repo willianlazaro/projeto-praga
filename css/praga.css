@@ -78,9 +78,10 @@ h2.titulo, .titulo { font-family: var(--f-display); font-weight: 800; font-size:
 .lista-manual p { margin-bottom: var(--sp-3); text-align: left; }
 .so-largo { display: inline; }
 
-::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-thumb { background: var(--line-forte); border-radius: 4px; }
-::-webkit-scrollbar-track { background: transparent; }
+/* Sem barras de rolagem aparentes, como nos apps do autor. As telas são desenhadas para caber;
+   onde uma lista é longa por natureza (histórico de notícias), a roda do mouse e o toque continuam rolando. */
+* { scrollbar-width: none; }
+::-webkit-scrollbar { display: none; }
 
 /* ---------- 4. BOTÕES ---------- */
 /* Primário: vermelho cheio. Secundário (.sec): contorno. Mesmo tamanho e raio em todo o jogo. */
@@ -236,10 +237,16 @@ body.jogando .speed { display: flex; }
 .overlay.forte { background: rgba(8, 9, 12, 0.86); }
 .modal-card { position: relative; width: min(600px, 100%); max-height: 100%; overflow-y: auto; padding: var(--sp-6); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--sombra); }
 .modal-card.estreito { width: min(500px, 100%); }
-.modal-card.medio { width: min(720px, 100%); }
-.modal-card.largo { width: min(1120px, 100%); height: min(860px, 100%); display: flex; flex-direction: column; overflow: hidden; padding: var(--sp-5) var(--sp-6); }
+.modal-card.medio { width: min(820px, 100%); }
+.modal-card.amplo { width: min(1040px, 100%); }
+.modal-card.largo { width: min(1480px, 100%); height: min(940px, 100%); display: flex; flex-direction: column; overflow: hidden; padding: var(--sp-5); }
 .modal-coluna { display: flex; flex-direction: column; min-height: min(460px, 100%); }
-#evoConteudo { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+#evoConteudo { display: grid; grid-template-columns: 310px minmax(0, 1fr); gap: var(--sp-5); min-height: 0; flex: 1; }
+.evo-lado { min-height: 0; overflow-y: auto; }
+.evo-lado .sub { font-size: var(--fs-sm); margin-bottom: var(--sp-3); }
+.evo-lado .genoma-caixa { margin-top: var(--sp-3); }
+.evo-lado .oferta-faixa { margin: var(--sp-3) 0 0; }
+.evo-main { display: flex; flex-direction: column; min-height: 0; min-width: 0; padding-right: 44px; }
 .modal-scroll { overflow-y: auto; flex: 1; min-height: 0; padding-right: var(--sp-1); }
 #newsEntries { max-height: 60vh; overflow-y: auto; }
 #newsEntries > div { padding: var(--sp-3) 0; border-bottom: 1px solid var(--line); line-height: 1.45; }
@@ -250,7 +257,6 @@ body.jogando .speed { display: flex; }
 #wPageIndicator { text-align: center; margin-top: var(--sp-3); color: var(--mute); font-size: var(--fs-sm); font-weight: 600; letter-spacing: 0.08em; }
 
 /* ---------- 10. EVOLUÇÃO ---------- */
-.evo-topo { display: grid; grid-template-columns: 1.3fr 1fr; gap: var(--sp-5); margin: var(--sp-2) 0 var(--sp-4); align-items: start; }
 .attr-linha { display: grid; grid-template-columns: 104px 1fr 64px; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-2); }
 .attr-linha span { font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; color: var(--soft); }
 .attr-linha b { text-align: right; font-family: var(--f-display); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -274,7 +280,7 @@ body.jogando .speed { display: flex; }
 .abas button { flex: 1; min-height: var(--toque); background: var(--surface-2); border: 1.5px solid var(--line); border-radius: var(--r); color: var(--soft); font-family: var(--f-display); font-weight: 700; font-size: var(--fs-sm); letter-spacing: 0.06em; transition: 0.15s; }
 .abas button.on { border-color: var(--red); background: var(--red-fraco); color: var(--ink); }
 
-.grade-carac { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: var(--sp-3); }
+.grade-carac { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: var(--sp-3); }
 .carac { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); background: var(--surface-2); border: 1.5px solid var(--line); border-radius: var(--r); }
 .carac.ativa { border-color: var(--green); }
 .carac.incubando { border-color: var(--blue); }
@@ -291,6 +297,24 @@ body.jogando .speed { display: flex; }
 .carac .rodape { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); margin-top: auto; min-height: 36px; }
 .carac .estado { font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.04em; color: var(--mute); }
 
+/* Densidades: aplicadas pelo JavaScript até as características caberem sem rolagem */
+.grade-carac.d1 { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--sp-2); }
+.grade-carac.d1 .carac p, .grade-carac.d2 .carac p, .grade-carac.d3 .carac p { display: none; }
+.grade-carac.d2 { grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: var(--sp-2); }
+.grade-carac.d3 { grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 6px; }
+.grade-carac.d2 .carac, .grade-carac.d3 .carac { padding: var(--sp-2) var(--sp-3); gap: 6px; }
+.grade-carac.d2 .carac .cab b, .grade-carac.d3 .carac .cab b { font-size: var(--fs-md); line-height: 1.2; }
+.grade-carac.d2 .rodape, .grade-carac.d3 .rodape { min-height: 30px; }
+.grade-carac.d2 .btn-acao, .grade-carac.d3 .btn-acao { min-height: 30px; padding: 0 var(--sp-2); font-size: var(--fs-xs); }
+.grade-carac.d3 .chip { font-size: 0.625rem; padding: 2px 6px; }
+.grade-carac.d3 .carac .cab span { display: none; }
+.grade-carac.d3 .carac .estado { font-size: 0.5625rem; }
+.grade-carac.d4 { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 5px; }
+.grade-carac.d4 .carac { padding: 6px var(--sp-2); gap: 4px; }
+.grade-carac.d4 .chips { flex-wrap: nowrap; overflow: hidden; }
+.grade-carac.d4 .chip { white-space: nowrap; }
+.grade-carac.d4 .rodape, .grade-carac.d4 .btn-acao { min-height: 28px; }
+
 /* ---------- 11. RELATÓRIOS ---------- */
 .ficha { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-2); margin: var(--sp-3) 0; text-align: left; }
 .ficha div { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r); padding: var(--sp-2) var(--sp-3); min-width: 0; }
@@ -298,9 +322,11 @@ body.jogando .speed { display: flex; }
 .ficha b { font-family: var(--f-display); font-size: var(--fs-lg); font-variant-numeric: tabular-nums; }
 .ficha b small { font-family: var(--f-body); font-weight: 500; color: var(--soft); }
 .aberto { color: var(--green); } .fechado-txt { color: var(--red); } .apagado { color: var(--mute); }
-.tabela-rolo { overflow-x: auto; }
+.mundo-grade { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
+.mundo-grade .ficha { grid-template-columns: 1fr 1fr; margin: 0; }
+.paginador { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-top: var(--sp-3); color: var(--soft); font-size: var(--fs-sm); font-weight: 600; }
 .tabela { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
-.tabela td, .tabela th { padding: var(--sp-2); border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tabela td, .tabela th { padding: 6px var(--sp-2); border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tabela td:first-child, .tabela th:first-child { text-align: left; white-space: normal; }
 .tabela th { font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; color: var(--soft); }
 .tabela tr.clicavel { cursor: pointer; }
@@ -320,6 +346,7 @@ body.jogando .speed { display: flex; }
 .aviso.ouro { border-left-color: var(--gold); }
 
 /* ---------- 13. CONQUISTAS E FIM ---------- */
+.conq-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 0 var(--sp-5); }
 .conq { display: grid; grid-template-columns: 28px 1fr; gap: 2px var(--sp-3); padding: var(--sp-3) 0; border-bottom: 1px solid var(--line); text-align: left; }
 .conq .marca { font-size: 1.125rem; grid-row: span 2; }
 .conq b { font-family: var(--f-display); }
@@ -335,8 +362,37 @@ body.jogando .speed { display: flex; }
    ≤760   celulares em pé e tablets pequenos
    baixa  celulares deitados (altura ≤ 520)
 ========================================================= */
+/* computadores com pouca altura (notebooks 1366×768 com as barras do navegador): aperta os espaços verticais */
+@media (max-height: 720px) and (min-width: 761px) {
+  .modal-card { padding: var(--sp-5); }
+  .overlay { padding: var(--sp-3); }
+  h2.titulo, .titulo { font-size: 1.25rem; margin-bottom: var(--sp-2); }
+  .texto { font-size: var(--fs-md); line-height: 1.5; }
+  .lista-manual p { margin-bottom: var(--sp-2); }
+  .sub { margin-bottom: var(--sp-3); }
+  .ficha { margin: var(--sp-2) 0; }
+  .conq { padding: var(--sp-2) 0; }
+  .fim-titulo { font-size: 1.75rem; margin-bottom: var(--sp-2); }
+  .fim-botoes { margin-top: var(--sp-4); }
+  .attr-linha { margin-bottom: 6px; }
+  .genoma-caixa { padding: var(--sp-2) var(--sp-3); }
+  .genoma-caixa .mutacao { margin-top: var(--sp-2); }
+  .evo-lado .nota { display: none; }
+  .evo-lado .sub { margin-bottom: var(--sp-2); }
+  .evo-lado .genoma-caixa { margin-top: var(--sp-2); }
+  .evo-lado .oferta-faixa { margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-3); }
+  .genoma-caixa .linha { margin-bottom: var(--sp-1); }
+  .setup-card { padding: var(--sp-4) var(--sp-5); }
+  .grid-select { margin: var(--sp-3) 0 var(--sp-4); }
+  .opt-box { padding: var(--sp-3); }
+  .bio-logo { margin-bottom: var(--sp-5); }
+}
+
 @media (max-width: 1100px) {
   :root { --borda-tela: 12px; }
+  #evoConteudo { grid-template-columns: 270px minmax(0, 1fr); gap: var(--sp-4); }
+  .evo-lado .nota { display: none; }
+  .mundo-grade { grid-template-columns: 250px minmax(0, 1fr); gap: var(--sp-4); }
   .hud-panel { min-width: 0; padding: var(--sp-2) var(--sp-3); gap: var(--sp-1) var(--sp-4); }
   .stat-value { font-size: 1rem; }
   .btn-world { min-width: 120px; }
@@ -376,10 +432,14 @@ body.jogando .speed { display: flex; }
   .btn-x { position: fixed; top: calc(var(--sp-2) + var(--safe-t)); right: calc(var(--sp-2) + var(--safe-r)); background: var(--surface-2); }
   .modal-card.estreito .btn-x { position: absolute; top: var(--sp-2); right: var(--sp-2); background: none; }
   #evoConteudo { display: block; }
+  .evo-lado { overflow: visible; margin-bottom: var(--sp-3); }
+  .evo-main { display: block; padding-right: 0; }
+  .mundo-grade { display: block; }
+  .mundo-grade .ficha { margin-bottom: var(--sp-3); }
+  .modal-card.amplo { width: 100%; }
   .modal-scroll { overflow: visible; padding-right: 0; }
   #newsEntries { max-height: none; }
 
-  .evo-topo { grid-template-columns: 1fr; gap: var(--sp-3); }
   .attr-linha { grid-template-columns: 92px 1fr 56px; gap: var(--sp-2); }
   .abas { position: sticky; top: calc(-1 * var(--sp-5) - var(--safe-t)); z-index: 4; background: var(--surface); padding: var(--sp-2) 0; margin-bottom: var(--sp-2); }
   .grade-carac { grid-template-columns: 1fr; }
@@ -425,6 +485,12 @@ body.jogando .speed { display: flex; }
   .modal-card:not(.estreito), .modal-card.largo { width: 100%; height: 100%; max-height: none; border-radius: 0; border: none; }
   .overlay { padding: 0; }
   .modal-card.estreito { max-height: calc(100% - var(--sp-4)); margin: auto; }
+  .modal-card.largo { display: block; overflow-y: auto; padding: var(--sp-4); }
+  #evoConteudo { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+  .evo-lado, .modal-scroll { overflow: visible; }
+  .evo-main { display: block; }
+  .grade-carac { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+  .btn-x { position: fixed; top: calc(var(--sp-2) + var(--safe-t)); right: calc(var(--sp-2) + var(--safe-r)); background: var(--surface-2); }
   #cartaDecisao { bottom: calc(var(--hud-alto) + var(--sp-3) + var(--safe-b)); }
   #avisos { bottom: auto; top: calc(var(--barra-alto) + var(--safe-t) + var(--sp-3)); flex-direction: column; }
 }

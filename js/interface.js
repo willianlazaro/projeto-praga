@@ -307,7 +307,7 @@ function initMap() {
   // em tela estreita o mundo precisa de menos zoom para caber
   const zoomBase = window.innerWidth <= 480 ? 1 : window.innerWidth <= 900 ? 1.5 : 2.5;
   map = L.map('map', { center: [20, 0], zoom: zoomBase, minZoom: Math.min(zoomBase, 2.5), zoomSnap: 0.5, zoomControl: false, attributionControl: false, worldCopyJump: true });
-  window.addEventListener('resize', () => { map.invalidateSize(); updateHUD(); });
+  window.addEventListener('resize', () => { map.invalidateSize(); updateHUD(); ajustarDensidade(); });
   // Mapa de fundo escuro. Ordem: CARTO (se houver chave) -> Esri Dark Gray (sem chave) -> só os polígonos do jogo.
   const cfg = P.CONFIG || {};
   comFundo = cfg.fundo !== 'nenhum';
@@ -612,8 +612,8 @@ function chipsDe(e) {
 
 function abrirEvolucao() {
   if (!game.sim || !game.sim.iniciada) { aviso('Libere o agente em um país primeiro.'); return; }
+  openModal('evolucaoModal');   // abre antes: a densidade dos cartões depende do tamanho real do painel
   renderEvolucao();
-  openModal('evolucaoModal');
 }
 
 function barraAttr(rotulo, atual, alvo, max, cor) {
@@ -628,35 +628,32 @@ function renderEvolucao() {
   const livre = a.cap - a.usado;
   const pm = M.podeMutar(s);
 
-  let html = `<h2 class="titulo cor-blue">EVOLUÇÃO · ${esc(s.nome.toUpperCase())}</h2>
+  let lado = `<h2 class="titulo cor-blue">EVOLUÇÃO · ${esc(s.nome.toUpperCase())}</h2>
     <div class="sub">${ICONES_AGENTE[s.agenteNome]} ${s.agenteNome} — ${s.agente.regra}</div>
-    <div class="evo-topo">
-      <div>
-        ${barraAttr('CONTÁGIO', a.c, alvo.c, 40, 'var(--red)')}
-        ${barraAttr('VISIBILIDADE', a.v, alvo.v, 40, 'var(--gold)')}
-        ${barraAttr('LETALIDADE', a.l, alvo.l, 60, 'var(--ink)')}
-        <span class="nota">Barra clara: valor depois da incubação (${M.incubacao(s).toFixed(0)} dias).</span>
-      </div>
-      <div class="genoma-caixa">
-        <div class="linha"><span>DNA</span><b class="cor-blue">${num(s.dna)}</b></div>
-        <div class="linha"><span>GENOMA</span><b>${a.usado} / ${a.cap} <small>(${livre} livre)</small></b></div>
-        <div class="barra"><i style="width:${Math.min(100, a.usado / a.cap * 100)}%;background:var(--green)"></i></div>
-        <div class="mutacao">
-          <small>Mutação forçada: derruba ${Math.round(R.mutacaoForcada.atraso * (s.agente.atraso || 1) * 100)}% da cura e da vacina. Encarece a cada uso.</small>
-          <button class="btn-acao" ${pm.ok ? '' : 'disabled'} title="${pm.ok ? '' : pm.motivo}" onclick="evo('mutar')">${M.custoMutacao(s)} DNA</button>
-        </div>
+    ${barraAttr('CONTÁGIO', a.c, alvo.c, 40, 'var(--red)')}
+    ${barraAttr('VISIBILIDADE', a.v, alvo.v, 40, 'var(--gold)')}
+    ${barraAttr('LETALIDADE', a.l, alvo.l, 60, 'var(--ink)')}
+    <span class="nota">Barra clara: valor depois da incubação (${M.incubacao(s).toFixed(0)} dias).</span>
+    <div class="genoma-caixa">
+      <div class="linha"><span>DNA</span><b class="cor-blue">${num(s.dna)}</b></div>
+      <div class="linha"><span>GENOMA</span><b>${a.usado} / ${a.cap} <small>(${livre} livre)</small></b></div>
+      <div class="barra"><i style="width:${Math.min(100, a.usado / a.cap * 100)}%;background:var(--green)"></i></div>
+      <div class="mutacao">
+        <small>Mutação forçada: derruba ${Math.round(R.mutacaoForcada.atraso * (s.agente.atraso || 1) * 100)}% da cura e da vacina. Encarece a cada uso.</small>
+        <button class="btn-acao" ${pm.ok ? '' : 'disabled'} title="${pm.ok ? '' : pm.motivo}" onclick="evo('mutar')">${M.custoMutacao(s)} DNA</button>
       </div>
     </div>`;
 
   if (s.oferta) {
     const o = T[s.oferta.id], po = M.podeEvoluir(s, o.id);
-    html += `<div class="oferta-faixa"><div><b class="rotulo">OFERTA DO LABORATÓRIO</b> — ${o.nome} com ${Math.round(M.descontoOferta(s) * 100)}% de desconto.
-      <small>Você está há ${s.diasParado} dias sem evoluir. O desconto cresce com o tempo parado e com o avanço da cura, e some quando você evoluir qualquer coisa.</small></div>
+    lado += `<div class="oferta-faixa"><div><b class="rotulo">OFERTA DO LABORATÓRIO</b> — ${o.nome} com ${Math.round(M.descontoOferta(s) * 100)}% de desconto.
+      <small>Há ${s.diasParado} dias sem evoluir. O desconto cresce com o tempo parado e com a cura, e some quando você evoluir qualquer coisa.</small></div>
       <button class="btn-acao" ${po.ok ? '' : 'disabled'} title="${po.ok ? '' : po.motivo}" onclick="evo('evoluir','${o.id}')">${M.custo(s, o.id)} DNA</button></div>`;
   }
 
-  html += `<div class="abas">${Object.keys(NOME_RAMO).map(r => `<button class="${game.abaEvo === r ? 'on' : ''}" onclick="trocarAba('${r}')">${NOME_RAMO[r]}</button>`).join('')}</div>
-    <div class="modal-scroll"><div class="grade-carac">`;
+  let html = `<div class="evo-lado">${lado}</div><div class="evo-main">
+    <div class="abas">${Object.keys(NOME_RAMO).map(r => `<button class="${game.abaEvo === r ? 'on' : ''}" onclick="trocarAba('${r}')">${NOME_RAMO[r]}</button>`).join('')}</div>
+    <div class="modal-scroll"><div class="grade-carac" id="gradeCarac">`;
 
   const ordemSit = { ativa: 0, incubando: 0, dormente: 1, disponivel: 2, bloqueada: 3 };
   P.CARACTERISTICAS.filter(c => c.ramo === game.abaEvo)
@@ -680,7 +677,7 @@ function renderEvolucao() {
         estado = sit === 'incubando' ? `INCUBANDO · ${Math.ceil(falta)} dias` : 'ATIVA';
         if (M.podeDormir(s, c.id).ok) botoes = `<button class="btn-acao sec" onclick="evo('dormir','${c.id}')" title="Libera ${c.tam} de espaço e remove os efeitos. Não devolve DNA.">Pôr para dormir</button>`;
       }
-      html += `<div class="carac ${sit} ${ofertada ? 'ofertada' : ''}">
+      html += `<div class="carac ${sit} ${ofertada ? 'ofertada' : ''}" title="${c.desc}">
         <div class="cab"><b>${c.nome}</b><span>${c.tam ? 'ESPAÇO ' + c.tam : 'SEM ESPAÇO'}</span></div>
         <p>${c.desc}</p>
         <div class="chips">${chipsDe(c.efeitos)}</div>
@@ -688,8 +685,23 @@ function renderEvolucao() {
       </div>`;
     });
 
-  html += '</div></div>';
+  html += '</div></div></div>';
   $('evoConteudo').innerHTML = html;
+  ajustarDensidade();
+}
+
+// Em telas com mouse, as características têm de caber sem rolagem: aperta o desenho dos cartões
+// aos poucos (d1 tira a descrição, que continua no passar do mouse; d2 e d3 compactam mais).
+function ajustarDensidade() {
+  const grade = $('gradeCarac');
+  if (!grade) return;
+  const rolo = grade.parentElement;
+  grade.className = 'grade-carac';
+  if (telaEstreita()) return;
+  for (const d of ['', 'd1', 'd2', 'd3', 'd3 d4']) {
+    grade.className = 'grade-carac ' + d;
+    if (rolo.scrollHeight <= rolo.clientHeight + 1) break;
+  }
 }
 
 function trocarAba(r) { game.abaEvo = r; renderEvolucao(); }
@@ -757,28 +769,44 @@ function verPais(iso) {
   $('relatorioConteudo').innerHTML = relatorioPais(iso);
 }
 
+function linhasPorPagina() {
+  if (telaEstreita()) return 40;                       // no celular a lista rola naturalmente
+  return Math.max(5, Math.min(18, Math.floor((window.innerHeight - 300) / 34)));
+}
+
 function relatorioMundo() {
   const s = game.sim;
   const ativos = s.lista.filter(c => c.jaInfectado).sort((a, b) => b.infectados - a.infectados || b.mortos - a.mortos);
   const limpos = s.lista.length - ativos.length;
   const fechA = s.lista.filter(c => c.temAeroporto && !c.aeroportoAberto).length, totA = s.lista.filter(c => c.temAeroporto).length;
   const fechP = s.lista.filter(c => c.temPorto && !c.portoAberto).length, totP = s.lista.filter(c => c.temPorto).length;
-  const linhas = ativos.slice(0, 40).map(c => `<tr class="clicavel" onclick="verPais('${c.iso}')"><td>${c.nome}</td><td class="cor-red">${numHud(c.infectados)}</td><td>${pct(c.infectados / c.pop)}</td><td>${numHud(c.mortos)}</td><td class="col-extra">${c.aeroportoAberto || !c.temAeroporto ? '' : '✈️✕ '}${c.portoAberto || !c.temPorto ? '' : '⚓✕ '}${c.fronteiraAberta ? '' : '🚧'}</td></tr>`).join('');
-  return `<h2 class="titulo" style="color:var(--red)">PANORAMA GLOBAL</h2>
+  const porPag = linhasPorPagina(), paginas = Math.max(1, Math.ceil(ativos.length / porPag));
+  game.pagMundo = Math.max(0, Math.min(game.pagMundo || 0, paginas - 1));
+  const ini = game.pagMundo * porPag;
+  const linhas = ativos.slice(ini, ini + porPag).map(c => `<tr class="clicavel" onclick="verPais('${c.iso}')"><td>${c.nome}</td><td class="cor-red">${numCurto(c.infectados)}</td><td>${pct(c.infectados / c.pop)}</td><td>${numCurto(c.mortos)}</td><td class="col-extra">${c.aeroportoAberto || !c.temAeroporto ? '' : '✈️✕ '}${c.portoAberto || !c.temPorto ? '' : '⚓✕ '}${c.fronteiraAberta ? '' : '🚧'}</td></tr>`).join('');
+  const paginador = paginas > 1 ? `<div class="paginador"><button class="btn-acao sec" ${game.pagMundo === 0 ? 'disabled' : ''} onclick="pagMundo(-1)">‹ Anterior</button>
+      <span>${ini + 1}–${Math.min(ini + porPag, ativos.length)} de ${ativos.length}</span>
+      <button class="btn-acao sec" ${game.pagMundo >= paginas - 1 ? 'disabled' : ''} onclick="pagMundo(1)">Próxima ›</button></div>` : '';
+  return `<h2 class="titulo cor-red">PANORAMA GLOBAL</h2>
     <div class="sub">Dia ${Math.floor(s.dia)} · ${dataCurta(dataDoJogo())}${s.cenario ? ' · Cenário ' + s.cenario.chave : ''}</div>
-    <div class="ficha">
-      <div><span>PAÍSES ATINGIDOS</span><b>${ativos.length} / ${s.lista.length}</b></div>
-      <div><span>PAÍSES LIMPOS</span><b>${limpos}</b></div>
-      <div><span>SEM SOBREVIVENTES</span><b>${s.est.paisesExtintos}</b></div>
-      <div><span>SAUDÁVEIS NO MUNDO</span><b>${num(s.tot.saudaveis)}</b></div>
-      <div><span>AEROPORTOS FECHADOS</span><b>${fechA} / ${totA}</b></div>
-      <div><span>PORTOS FECHADOS</span><b>${fechP} / ${totP}</b></div>
-      <div><span>CURA</span><b style="color:var(--green)">${s.curaPronta ? 'em distribuição' : pct(s.cura, 1)}</b></div>
-      <div><span>VACINA</span><b style="color:var(--blue)">${s.vacinaPronta ? 'em distribuição' : pct(s.vacina, 1)}</b></div>
-    </div>
-    ${ativos.length ? `<div class="tabela-rolo"><table class="tabela"><tr><th>PAÍS</th><th>INFECTADOS</th><th>%</th><th>MORTOS</th><th class="col-extra">ROTAS</th></tr>${linhas}</table></div>` : '<p class="nota">Nenhum país atingido ainda. Toque em um país no mapa para começar.</p>'}
-    ${ativos.length > 40 ? `<p class="nota" style="margin-top:var(--sp-2)">Mostrando os 40 países com mais infectados.</p>` : ''}`;
+    <div class="mundo-grade">
+      <div class="ficha">
+        <div><span>PAÍSES ATINGIDOS</span><b>${ativos.length} / ${s.lista.length}</b></div>
+        <div><span>PAÍSES LIMPOS</span><b>${limpos}</b></div>
+        <div><span>SEM SOBREVIVENTES</span><b>${s.est.paisesExtintos}</b></div>
+        <div><span>SAUDÁVEIS NO MUNDO</span><b>${numCurto(s.tot.saudaveis)}</b></div>
+        <div><span>AEROPORTOS FECHADOS</span><b>${fechA} / ${totA}</b></div>
+        <div><span>PORTOS FECHADOS</span><b>${fechP} / ${totP}</b></div>
+        <div><span>CURA</span><b class="cor-green">${s.curaPronta ? 'em distribuição' : pct(s.cura, 1)}</b></div>
+        <div><span>VACINA</span><b class="cor-blue">${s.vacinaPronta ? 'em distribuição' : pct(s.vacina, 1)}</b></div>
+      </div>
+      <div>
+        ${ativos.length ? `<table class="tabela"><tr><th>PAÍS</th><th>INFECTADOS</th><th>%</th><th>MORTOS</th><th class="col-extra">ROTAS</th></tr>${linhas}</table>${paginador}` : '<p class="nota">Nenhum país atingido ainda. Toque em um país no mapa para começar.</p>'}
+      </div>
+    </div>`;
 }
+
+function pagMundo(d) { game.pagMundo = (game.pagMundo || 0) + d; $('relatorioConteudo').innerHTML = relatorioMundo(); }
 
 /* =========================
    CONQUISTAS
@@ -793,7 +821,7 @@ function abrirConquistas() {
   const feitas = Object.keys(d.conquistas).length;
   $('conquistasConteudo').innerHTML = `<h2 class="titulo cor-gold">CONQUISTAS</h2>
     <div class="sub">${feitas} de ${P.CONQUISTAS.length} · ${d.partidas} partidas · ${d.vitorias} vitórias · recorde ${num(d.recorde)} pontos</div>
-    ${lista}
+    <div class="conq-grade">${lista}</div>
     <div style="text-align:center">
       <button class="link" onclick="P.Progresso.liberarTudo(${!d.tudoLiberado}); abrirConquistas();">${d.tudoLiberado ? 'Voltar a bloquear o que não foi conquistado' : 'Liberar tudo (modo teste)'}</button>
       <button class="link" onclick="if (confirm('Apagar conquistas e recordes deste navegador?')) { P.Progresso.apagar(); abrirConquistas(); }">Apagar progresso</button>
@@ -831,10 +859,10 @@ function fimDeJogo() {
       <div><span>CURADOS</span><b>${num(r.curados)}</b></div>
       <div><span>VACINADOS</span><b>${num(r.vacinados)}</b></div>
     </div>
-    ${novas.length ? `<div><b class="secao-rotulo">NOVAS CONQUISTAS</b>${novas.map(c => {
+    ${novas.length ? `<div><b class="secao-rotulo">NOVAS CONQUISTAS</b><div class="conq-grade">${novas.map(c => {
       const lib = P.Progresso.oQueLibera(c.id);
       return `<div class="conq feita"><span class="marca">✅</span><b>${c.nome}</b><small>${c.desc}${lib ? ` <span class="libera">Liberou ${lib}.</span>` : ''}</small></div>`;
-    }).join('')}</div>` : ''}
+    }).join('')}</div></div>` : ''}
     <div class="fim-botoes">
       <button class="btn-main" onclick="location.reload()">Jogar de novo</button>
       <button class="btn-main sec" onclick="closeModal()">Ver o mapa</button>
