@@ -670,12 +670,13 @@ function renderEvolucao() {
         estado = 'Requer: ' + c.requer.map(r => T[r].nome).join(' ou ');
       } else if (sit === 'dormente') {
         const p = M.podeReativar(s, c.id);
-        estado = p.ok ? 'DORMENTE' : 'DORMENTE · ' + p.motivo;
+        const resto = M.diasAteSumir(s, c.id);
+        estado = resto > 0 ? `ADORMECENDO · efeito some em ${Math.ceil(resto)} dias` : (p.ok ? 'DORMENTE' : 'DORMENTE · ' + p.motivo);
         botoes = `<button class="btn-acao" ${p.ok ? '' : 'disabled'} onclick="evo('reativar','${c.id}')">Reativar · ${M.custoReativar(s, c.id)} DNA</button>`;
       } else {
         const falta = M.incubacao(s) - (s.dia - s.possui[c.id].desde);
         estado = sit === 'incubando' ? `INCUBANDO · ${Math.ceil(falta)} dias` : 'ATIVA';
-        if (M.podeDormir(s, c.id).ok) botoes = `<button class="btn-acao sec" onclick="evo('dormir','${c.id}')" title="Libera ${c.tam} de espaço e remove os efeitos. Não devolve DNA.">Pôr para dormir</button>`;
+        if (M.podeDormir(s, c.id).ok) botoes = `<button class="btn-acao sec" onclick="evo('dormir','${c.id}')" title="Libera ${c.tam} de espaço na hora; os efeitos somem em alguns dias. Não devolve DNA.">Pôr para dormir</button>`;
       }
       html += `<div class="carac ${sit} ${ofertada ? 'ofertada' : ''}" title="${c.desc}">
         <div class="cab"><b>${c.nome}</b><span>${c.tam ? 'ESPAÇO ' + c.tam : 'SEM ESPAÇO'}</span></div>

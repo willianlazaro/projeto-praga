@@ -13,7 +13,7 @@
     { id: 'vacinas', nome: 'Ex-pesquisador(a) de vacinas', icone: '💉', desbloqueio: 'primeira_partida',
       pro: 'Vacina 40% mais lenta.', contra: 'Ameaça sobe 30% mais rápido.', mult: { vacina: 0.6, ameaca: 1.3 }, soma: {} },
     { id: 'genetica', nome: 'Engenheiro(a) genético(a)', icone: '🧬', desbloqueio: 'colecionador',
-      pro: '+6 de espaço no genoma.', contra: 'Incubação 50% mais longa.', mult: { incubacao: 1.5 }, soma: { capacidade: 6 } },
+      pro: '+6 de espaço no genoma.', contra: 'Incubação 25% mais longa.', mult: { incubacao: 1.25 }, soma: { capacidade: 6 } },
     { id: 'portuario', nome: 'Fiscal portuário(a)', icone: '⚓', desbloqueio: 'marinheiro',
       pro: 'Rotas marítimas +50%.', contra: 'Rotas aéreas −30%.', mult: { mar: 1.5, ar: 0.7 }, soma: {} },
     { id: 'campo', nome: 'Epidemiologista de campo', icone: '🥾', desbloqueio: 'vinte_paises',

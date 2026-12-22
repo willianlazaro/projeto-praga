@@ -97,7 +97,7 @@
       carta: null, ultimaCarta: -999,
       eventos: [],
       est: { paisesInfectados: 0, viaTerra: 0, viaAr: 0, viaMar: 0, viaEsporos: 0, evolucoes: 0, dormencias: 0, paisesExtintos: 0,
-             picoNivel: 0, infectadosAteModerado: 0, derrubouCuraAlta: false, cartas: 0, ofertasAceitas: 0, dnaGanho: 0 }
+             picoNivel: 0, infectadosAteModerado: 0, paisesAteModerado: 0, paisesAteBaixo: 0, derrubouCuraAlta: false, cartas: 0, ofertasAceitas: 0, dnaGanho: 0 }
     };
     recalcular(s);
     return s;
@@ -124,9 +124,16 @@
     Object.entries(s.possui).forEach(([id, estado]) => {
       const c = T[id], e = c.efeitos;
       if (e.cap) { a.cap += e.cap; alvo.cap += e.cap; }
-      if (estado.dormente) return;
+      let rampa;
+      if (estado.dormente) {
+        // dormência: o espaço é liberado na hora, mas o efeito some aos poucos
+        rampa = inc <= 0 ? 0 : (estado.nivelAoDormir || 0) * limitar(1 - (s.dia - estado.dormeDesde) / inc, 0, 1);
+        if (rampa <= 0) return;
+        ['c', 'v', 'l', 'terra', 'ar', 'mar', 'frio', 'arido', 'rica', 'tropical'].forEach(k => { if (e[k]) a[k] += e[k] * rampa; });
+        return;
+      }
       a.usado += c.tam; alvo.usado += c.tam;
-      const rampa = inc <= 0 ? 1 : limitar((s.dia - estado.desde) / inc, 0, 1);
+      rampa = inc <= 0 ? 1 : limitar((s.dia - estado.desde) / inc, 0, 1);
       ['c', 'v', 'l', 'terra', 'ar', 'mar', 'frio', 'arido', 'rica', 'tropical'].forEach(k => {
         if (e[k]) { a[k] += e[k] * rampa; alvo[k] += e[k]; }
       });
@@ -167,6 +174,13 @@
     }
     if (c.requer.length && !c.requer.some(r => s.possui[r])) return 'bloqueada';
     return 'disponivel';
+  }
+
+  // dias que faltam para o efeito de uma característica dormente sumir (0 = já sumiu)
+  function diasAteSumir(s, id) {
+    const e = s.possui[id];
+    if (!e || !e.dormente || !(e.nivelAoDormir > 0)) return 0;
+    return Math.max(0, incubacao(s) - (s.dia - e.dormeDesde));
   }
 
   function podeEvoluir(s, id) {
@@ -235,7 +249,10 @@
   function dormir(s, id) {
     const p = podeDormir(s, id);
     if (!p.ok) return p;
-    s.possui[id].dormente = true;
+    const inc = incubacao(s), e = s.possui[id];
+    e.nivelAoDormir = inc <= 0 ? 1 : limitar((s.dia - e.desde) / inc, 0, 1);
+    e.dormeDesde = s.dia;
+    e.dormente = true;
     s.est.dormencias++;
     recalcular(s);
     return { ok: true };
@@ -253,7 +270,10 @@
     const p = podeReativar(s, id);
     if (!p.ok) return p;
     s.dna -= custoReativar(s, id);
-    s.possui[id] = { desde: s.dia, dormente: false };
+    // retoma do ponto em que o efeito estava, em vez de recomeçar do zero
+    const inc = incubacao(s), ant = s.possui[id];
+    const nivel = inc <= 0 ? 0 : (ant.nivelAoDormir || 0) * limitar(1 - (s.dia - ant.dormeDesde) / inc, 0, 1);
+    s.possui[id] = { desde: s.dia - nivel * inc, dormente: false };
     recalcular(s);
     return { ok: true };
   }
@@ -286,7 +306,7 @@
       else if (via === 'mar') s.est.viaMar++;
       else if (via === 'esporos') s.est.viaEsporos++;
       const rotulo = { inicial: 'INICIAL', terra: 'TERRESTRE', ar: 'AÉREA', mar: 'MARÍTIMA', esporos: 'POR ESPOROS', salto: 'TERRESTRE' }[via] || via.toUpperCase();
-      if (via !== 'inicial') noticia(s, `VETOR CONFIRMADO ${artigo(c.nome).toUpperCase()} ${c.nome.toUpperCase()}. PROPAGAÇÃO ${rotulo} DETECTADA.`, c.pop > 3e7 ? 2 : 1);
+      if (via !== 'inicial' && (c.pop >= R.noticiaPopMin || s.est.paisesInfectados <= 5)) noticia(s, `VETOR CONFIRMADO ${artigo(c.nome).toUpperCase()} ${c.nome.toUpperCase()}. PROPAGAÇÃO ${rotulo} DETECTADA.`, c.pop > 3e7 ? 2 : 1);
       s.eventos.push({ tipo: 'pais', iso: c.iso, via });
 
       // Cartão de decisão (não no paciente zero, com intervalo mínimo)
@@ -359,12 +379,15 @@
     recalcular(s);
     const a = s.attr;
 
-    const taxaBase = dif.cresc * ag.cresc * s.mod.cresc * (1 + a.c / R.contagioDiv);
-    const morteDia = a.l * R.mortePorPonto;
-    const multTerra = dif.terra * ag.terra * s.mod.terra * (1 + a.terra);
-    const multAr = dif.ar * ag.ar * s.mod.ar * (1 + a.ar);
-    const multMar = dif.mar * ag.mar * s.mod.mar * (1 + a.mar);
+    const arranque = 1 + (R.arranque.mult - 1) * Math.max(0, 1 - s.dia / R.arranque.dias);
+    const taxaBase = dif.cresc * ag.cresc * s.mod.cresc * (1 + a.c / R.contagioDiv) * arranque;
+    const morteDia = a.l * R.mortePorPonto * (dif.morte || 1);
+    const multTerra = dif.terra * ag.terra * s.mod.terra * (1 + a.terra) * arranque;
+    const multAr = dif.ar * ag.ar * s.mod.ar * (1 + a.ar) * arranque;
+    const multMar = dif.mar * ag.mar * s.mod.mar * (1 + a.mar) * arranque;
     const pesoMorte = ag.visMorte || 1;
+    // no Casual, rotas fechadas ainda deixam passar bastante coisa
+    if (dif.vaza) { a.vazaFronteira = Math.max(a.vazaFronteira, dif.vaza); a.vazaPorto = Math.max(a.vazaPorto, dif.vaza); a.vazaAeroporto = Math.max(a.vazaAeroporto, dif.vaza); }
 
     let tI = 0, tM = 0, tC = 0, tV = 0, lab = 0, labMax = 0;
 
@@ -448,11 +471,11 @@
         const atingiu = prox.fracao >= 1 ? (c.pop - c.mortos) < 1 : frM >= prox.fracao;
         if (!atingiu) break;
         c.colapso++;
-        ganharDna(s, prox.dna);
+        if (prox.dna) ganharDna(s, prox.dna);
         if (c.colapso === R.colapso.length) {
-          c.mortos = c.pop; c.infectados = 0;
+          c.mortos = c.pop; c.infectados = 0; c.curados = 0; c.vacinados = 0;
           s.est.paisesExtintos++;
-          noticia(s, `${c.nome.toUpperCase()} NÃO RESPONDE. NENHUM SOBREVIVENTE CONFIRMADO.`, c.pop > 3e7 ? 3 : 2);
+          if (c.pop >= R.noticiaPopMin) noticia(s, `${c.nome.toUpperCase()} NÃO RESPONDE. NENHUM SOBREVIVENTE CONFIRMADO.`, c.pop > 3e7 ? 3 : 2);
           s.eventos.push({ tipo: 'extinto', iso: c.iso });
         } else if (c.pop > 2e7) {
           noticia(s, c.colapso === 1 ? `SISTEMA DE SAÚDE ${artigo(c.nome).toUpperCase()} ${c.nome.toUpperCase()} ENTRA EM COLAPSO.` : `GOVERNO ${artigo(c.nome).toUpperCase()} ${c.nome.toUpperCase()} DEIXA DE FUNCIONAR.`, 2);
@@ -481,14 +504,16 @@
       s.nivel = nivel;
       s.est.picoNivel = Math.max(s.est.picoNivel, nivel);
     }
-    if (s.est.picoNivel <= 2) s.est.infectadosAteModerado = Math.max(s.est.infectadosAteModerado, tI);
+    if (s.est.picoNivel <= 1) s.est.paisesAteBaixo = s.est.paisesInfectados;
+    if (s.est.picoNivel <= 2) { s.est.infectadosAteModerado = Math.max(s.est.infectadosAteModerado, tI); s.est.paisesAteModerado = s.est.paisesInfectados; }
 
     // Pesquisa
     let fator = R.pesquisaPorNivel[s.nivel];
     if (ag.pesquisaDesdeInicio) fator = Math.max(fator, R.pesquisaPorNivel[1]);
     if (fator > 0) {
       if (!s.pesquisaIniciada) { s.pesquisaIniciada = true; noticia(s, `LABORATÓRIOS COMEÇAM A BUSCAR UMA CURA PARA ${s.nome.toUpperCase()}.`, 2); }
-      const cap = labMax > 0 ? lab / labMax : 0;
+      // piso: mesmo com o mundo em colapso sobram laboratórios de emergência, então a pesquisa nunca para de vez
+      const cap = Math.max(R.labMinimo, labMax > 0 ? lab / labMax : 0);
       const porDia = fator * cap * ag.pesquisa * s.mod.pesquisa * a.pesquisa / dif.pesquisaDias;
       if (!s.curaPronta) {
         s.cura = Math.min(1, s.cura + porDia * dt);
@@ -514,6 +539,7 @@
     // Reação dos países: fecham porto, aeroporto e fronteira um a um
     const visLocal = (R.reacao.visBase + a.v / R.reacao.visDiv) * ag.vis;
     const empurrao = R.reacao.empurraoGlobal[s.nivel];
+    s._fechamentos = [];
     for (const c of s.lista) {
       if (c.colapso >= 3) continue;
       const local = (c.infectados / c.pop) * visLocal + (c.mortos / c.pop) * R.reacao.pesoMorte * (ag.visMorte || 1);
@@ -523,11 +549,31 @@
       if (c.fronteiraAberta && c.vizinhos.length && x >= c.limiar.fronteira) fechar(s, c, 'fronteira');
     }
 
+    // Manchetes de fechamento: até dois países saem pelo nome; acima disso, um resumo do dia
+    {
+      const f = s._fechamentos, grandes = f.filter(x => x.c.pop > 3e7);
+      const txt = { porto: 'FECHA SEUS PORTOS', aeroporto: 'SUSPENDE TODOS OS VOOS', fronteira: 'FECHA AS FRONTEIRAS TERRESTRES' };
+      if (f.length >= 3) {
+        const n = new Set(f.map(x => x.c.iso)).size;
+        noticia(s, `${n} PAÍSES RESTRINGEM PORTOS, VOOS OU FRONTEIRAS NUM ÚNICO DIA${grandes.length ? ', ENTRE ELES ' + grandes[0].c.nome.toUpperCase() : ''}.`, 2);
+      } else grandes.forEach(x => noticia(s, `${x.c.nome.toUpperCase()} ${txt[x.qual]}.`, 1));
+    }
+
+    // Origem em ilha: garante a primeira exportação, para a partida não ficar parada
+    if (s.diaInt === R.ilha.dia && s.est.paisesInfectados === 1) {
+      const o = s.paises[s.origem];
+      if (o.vizinhos.length === 0 && o.infectados > 0) {
+        const porMar = o.temPorto;
+        const d = sortearDestino(s, o, porMar ? 'temPorto' : 'temAeroporto', porMar ? 'portoAberto' : 'aeroportoAberto', 0);
+        if (d) semear(s, d, porMar ? 'mar' : 'ar');
+      }
+    }
+
     // Deriva espontânea
     if (s.diaInt % R.deriva.intervaloDias === 0 && s.rng() < ag.deriva) {
       let k = ['c', 'c', 'c', 'v', 'v', 'l'][Math.floor(s.rng() * 6)];
       if (k === 'l' && s.alvo.l - s.deriva.l <= 0) k = 'c'; // só mexe na letalidade se a praga já for letal
-      const sobe = s.rng() < (k === 'c' ? (ag.derivaVies || 0.5) : 0.5);
+      const sobe = s.rng() < (k === 'c' ? (ag.derivaVies || 0.5) : k === 'v' ? (ag.derivaViesVis || 0.5) : 0.5);
       let q = (s.rng() < 0.3 ? 2 : 1) * (sobe ? 1 : -1);
       const lim = R.deriva.limite;
       q = limitar(s.deriva[k] + q, -lim, lim) - s.deriva[k];
@@ -536,6 +582,15 @@
       const nomeAttr = { c: 'CONTÁGIO', v: 'VISIBILIDADE', l: 'LETALIDADE' }[k];
       noticia(s, `DERIVA ESPONTÂNEA: ${nomeAttr} DE ${s.nome.toUpperCase()} ${q > 0 ? 'SUBIU' : 'CAIU'} ${Math.abs(q)}.`, 2);
       s.eventos.push({ tipo: 'deriva', attr: k, delta: q });
+      // Vírus: cada deriva custa alguns pontos percentuais à pesquisa em andamento (não desfaz cura pronta)
+      // Nunca tira mais que metade do que a pesquisa avançou desde a última deriva, para a cura não empacar para sempre.
+      if (ag.derivaAtraso && !s.curaPronta) {
+        const perda = Math.min(ag.derivaAtraso, Math.max(0, s.cura - (s.curaNaDeriva || 0)) * 0.5);
+        s.cura = Math.max(0, s.cura - perda);
+        if (!s.vacinaPronta) s.vacina = Math.max(0, s.vacina - perda);
+        s.marcoCura = Math.min(s.marcoCura, Math.floor(s.cura * 4));
+        s.curaNaDeriva = s.cura;
+      }
     }
 
     // Fungo: nuvem de esporos
@@ -574,10 +629,7 @@
     else if (qual === 'aeroporto') c.aeroportoAberto = false;
     else c.fronteiraAberta = false;
     s.eventos.push({ tipo: 'fechou', iso: c.iso, qual });
-    if (c.pop > 3e7) {
-      const txt = { porto: 'FECHA SEUS PORTOS', aeroporto: 'SUSPENDE TODOS OS VOOS', fronteira: 'FECHA AS FRONTEIRAS TERRESTRES' }[qual];
-      noticia(s, `${c.nome.toUpperCase()} ${txt}.`, 1);
-    }
+    s._fechamentos.push({ c, qual });
   }
 
   function verificarFim(s) {
@@ -621,5 +673,5 @@
   }
 
   P.Motor = { criar, liberar, passo, evoluir, podeEvoluir, mutar, podeMutar, custoMutacao, dormir, podeDormir, reativar, podeReativar, custo, custoReativar, situacao,
-    descontoOferta, resolverCarta, aptidao, saudaveis, resumo, artigo, incubacao, tabela };
+    descontoOferta, diasAteSumir, resolverCarta, aptidao, saudaveis, resumo, artigo, incubacao, tabela };
 })(typeof window !== 'undefined' ? window : globalThis);
