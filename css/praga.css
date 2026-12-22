@@ -112,6 +112,7 @@ body.jogando .speed { display: flex; }
 .leaflet-interactive { cursor: crosshair; }
 .rotulo-pais { background: rgba(5,5,5,0.92); color: #FFF; border: 1px solid var(--border); border-radius: 5px; font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 0.95rem; padding: 2px 9px; box-shadow: 0 4px 14px #000; }
 .rotulo-pais::before { display: none; }
+#creditoMapa { position: fixed; bottom: 3px; left: 0; width: 100%; text-align: center; font-size: 0.62rem; color: #666; z-index: 8000; pointer-events: none; letter-spacing: 0.5px; }
 
 /* Modal largo */
 .modal-card.largo { width: min(1120px, 96vw); max-height: 90vh; padding: 30px 34px; display: flex; flex-direction: column; }

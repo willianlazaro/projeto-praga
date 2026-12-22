@@ -292,10 +292,37 @@ const marcasHub = {};    // "ISO:tipo" -> [marcadores]
 
 function initMap() {
   map = L.map('map', { center: [20, 0], zoom: 2.5, minZoom: 2.5, zoomSnap: 0.5, zoomControl: false, attributionControl: false, worldCopyJump: true });
-  // Fundo: com chave da CARTO usa o mapa "Dark Matter"; sem chave, o jogo pinta os próprios países
-  comFundo = !!(P.CONFIG && P.CONFIG.chaveCarto);
+  // Mapa de fundo escuro. Ordem: CARTO (se houver chave) -> Esri Dark Gray (sem chave) -> só os polígonos do jogo.
+  const cfg = P.CONFIG || {};
+  comFundo = cfg.fundo !== 'nenhum';
   if (comFundo) {
-    L.tileLayer('https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png?key=' + encodeURIComponent(P.CONFIG.chaveCarto), { noWrap: false }).addTo(map);
+    const camadas = [];
+    if (cfg.chaveCarto) {
+      camadas.push(L.tileLayer('https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png?key=' + encodeURIComponent(cfg.chaveCarto)));
+      $('creditoMapa').innerHTML = '© OpenStreetMap · © CARTO';
+    } else {
+      const esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/';
+      camadas.push(L.tileLayer(esri + 'World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16 }));
+      camadas.push(L.tileLayer(esri + 'World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, pane: 'rotulos' }));
+      $('creditoMapa').innerHTML = 'Mapa: Esri, HERE, Garmin, © OpenStreetMap';
+    }
+    // nomes de países e cidades ficam por cima da pintura dos países, sem capturar cliques
+    map.createPane('rotulos');
+    map.getPane('rotulos').style.zIndex = 450;
+    map.getPane('rotulos').style.pointerEvents = 'none';
+
+    // se o fornecedor falhar, o jogo cai para o próprio desenho em vez de ficar com buracos
+    let ok = 0, falhas = 0;
+    camadas[0].on('tileload', () => { ok++; });
+    camadas[0].on('tileerror', () => {
+      if (++falhas >= 6 && ok === 0 && comFundo) {
+        comFundo = false;
+        camadas.forEach(c => map.removeLayer(c));
+        $('creditoMapa').innerHTML = '';
+        pintarMapa();
+      }
+    });
+    camadas.forEach(c => c.addTo(map));
   }
 
   L.geoJSON(P.GEO, {

@@ -44,4 +44,4 @@ Portos extras, nomes em pt-BR e listas de clima ficam no topo do script.
 
 ## Créditos de dados
 
-Fronteiras, populações e capitais: Natural Earth (domínio público). Mapa de fundo: CARTO / OpenStreetMap.
+Fronteiras, populações e capitais: Natural Earth (domínio público). Mapa de fundo: Esri World Dark Gray Canvas (Esri, HERE, Garmin, © OpenStreetMap), configurável em `dados/config.js`.
