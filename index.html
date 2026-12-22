@@ -37,7 +37,9 @@
   <div id="startMenu" class="screen active">
     <div class="bio-logo">PRAGA</div>
     <div class="menu-botoes">
+      <button class="btn-main" id="btnContinuar" style="display:none" onclick="continuarPartida()">Continuar</button>
       <button class="btn-main" onclick="iniciarLivre()">Iniciar</button>
+      <button class="btn-main sec" onclick="abrirHistoria()">História</button>
       <button class="btn-main sec" onclick="iniciarSemanal()">Cenário da Semana</button>
       <button class="btn-main sec" onclick="openModal('tutorialModal')">Tutorial</button>
       <button class="btn-main sec" onclick="abrirConquistas()">Conquistas</button>
@@ -162,7 +164,8 @@
         <p><b>4. Atributos.</b> <b>Contágio</b> espalha, <b>Letalidade</b> mata e <b>Visibilidade</b> alarma o mundo. Mortes alarmam muito mais que infecções.</p>
         <p><b>5. Resposta global.</b> Quanto maior a ameaça, mais rápido a pesquisa e mais cedo os países fecham portos, aeroportos e fronteiras. A <b>Cura</b> trata os infectados; a <b>Vacina</b> protege os saudáveis.</p>
         <p><b>6. Adaptação.</b> Evoluir força cientistas a refazer parte da pesquisa, <b>atrasando cura e vacina</b>.</p>
-        <p><b>7. Fim.</b> Você vence se ninguém sobrar. Perde se a praga desaparecer antes disso — curada, ou por matar os hospedeiros rápido demais.</p>
+        <p><b>7. Mundo vivo.</b> Governos tomam medidas, eventos mundiais mudam as regras por um tempo e um país coordena a pesquisa: se ele cair, a cura perde terreno. Certas duplas de características formam <b>combinações</b>.</p>
+        <p><b>8. Fim.</b> Você vence se ninguém sobrar. Perde se a praga desaparecer antes disso — curada, ou por matar os hospedeiros rápido demais.</p>
       </div>
     </div>
   </div>
@@ -202,6 +205,36 @@
     </div>
   </div>
 
+  <div id="graficosModal" class="overlay">
+    <div class="glass modal-card amplo">
+      <button class="btn-x" onclick="closeModal()" aria-label="Fechar">✕</button>
+      <div id="graficosConteudo"></div>
+    </div>
+  </div>
+
+  <div id="cartaoModal" class="overlay forte">
+    <div class="glass modal-card medio centro">
+      <button class="btn-x" onclick="closeModal()" aria-label="Fechar">✕</button>
+      <div id="cartaoConteudo"></div>
+    </div>
+  </div>
+
+  <div id="historiaModal" class="overlay">
+    <div class="glass modal-card medio">
+      <button class="btn-x" onclick="closeModal()" aria-label="Fechar">✕</button>
+      <div id="historiaConteudo"></div>
+    </div>
+  </div>
+
+  <!-- pausa dramática -->
+  <div id="momento"><div><div id="momentoTitulo"></div><div id="momentoSub"></div></div></div>
+
+  <!-- replay do fim de jogo -->
+  <div id="replayBarra"><b id="replayDia">DIA 0</b><div class="fio"><i id="replayFio"></i></div><button class="btn-acao sec" onclick="pararReplay()">Pular</button></div>
+
+  <!-- avisos fixos sob a barra superior -->
+  <div id="chips"><div class="chip-fixo" id="chipObjetivo"></div><div class="chip-fixo" id="chipEvento"></div></div>
+
   <div id="creditoMapa"></div>
   <div id="cartaDecisao"></div>
   <div id="avisos"></div>
@@ -216,9 +249,14 @@
   <script src="dados/perfis.js"></script>
   <script src="dados/cenarios.js"></script>
   <script src="dados/conquistas.js"></script>
+  <script src="dados/mundovivo.js"></script>
+  <script src="dados/narrativa.js"></script>
   <!-- Código -->
   <script src="js/motor.js"></script>
   <script src="js/progresso.js"></script>
+  <script src="js/som.js"></script>
+  <script src="js/efeitos.js"></script>
   <script src="js/interface.js"></script>
+  <script src="js/telas.js"></script>
 </body>
 </html>

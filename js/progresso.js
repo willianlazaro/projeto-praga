@@ -10,7 +10,7 @@
     if (memoria) return memoria;
     let d = null;
     try { d = JSON.parse(raiz.localStorage.getItem(CHAVE)); } catch (e) { d = null; }
-    memoria = Object.assign({ conquistas: {}, partidas: 0, vitorias: 0, recorde: 0, semanas: {}, tudoLiberado: false }, d || {});
+    memoria = Object.assign({ conquistas: {}, partidas: 0, vitorias: 0, recorde: 0, semanas: {}, historia: 0, tudoLiberado: false }, d || {});
     return memoria;
   }
 
@@ -52,8 +52,10 @@
     return itens.join(' e ');
   }
 
+  function avancarHistoria(n) { const d = carregar(); if (n > (d.historia || 0)) { d.historia = n; salvar(); } }
+
   function liberarTudo(v) { carregar().tudoLiberado = v; salvar(); }
   function apagar() { memoria = null; try { raiz.localStorage.removeItem(CHAVE); } catch (e) { /* nada a apagar */ } }
 
-  P.Progresso = { carregar, tem, agenteLiberado, perfilLiberado, registrar, oQueLibera, liberarTudo, apagar };
+  P.Progresso = { carregar, tem, agenteLiberado, perfilLiberado, registrar, oQueLibera, avancarHistoria, liberarTudo, apagar };
 })(typeof window !== 'undefined' ? window : globalThis);

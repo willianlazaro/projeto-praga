@@ -2,7 +2,7 @@
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-for (const f of ['dados/mundo.js', 'dados/regras.js', 'dados/caracteristicas.js', 'dados/perfis.js', 'dados/cenarios.js', 'dados/conquistas.js', 'js/motor.js']) {
+for (const f of ['dados/mundo.js', 'dados/regras.js', 'dados/caracteristicas.js', 'dados/perfis.js', 'dados/cenarios.js', 'dados/conquistas.js', 'dados/mundovivo.js', 'js/motor.js']) {
   await import(pathToFileURL(path.join(raiz, f)).href);
 }
 const P = globalThis.PRAGA, M = P.Motor;

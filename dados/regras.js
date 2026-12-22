@@ -73,6 +73,9 @@
     // Oferta do laboratório para quem ficou parado
     oferta: { diasParado: 25, descontoBase: 0.15, porDia: 0.015, porCura: 0.3, descontoMax: 0.7 },
 
+    // Brasa: menos que 'limite' infectados no mundo por 'dias' seguidos, com mais da metade da humanidade já fora do jogo -> os focos se apagam
+    brasa: { limite: 200, dias: 45 },
+
     // Bolsa de emergência: dias seguidos sem ganhar DNA -> um mínimo garantido
     bolsa: { dias: 20, dna: 2 },
 

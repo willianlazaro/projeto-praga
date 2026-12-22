@@ -13,10 +13,15 @@ Não precisa de build. Abra `index.html` num servidor estático qualquer (Vercel
 | `fontes/` | Inter e Outfit (as mesmas dos apps Pacer, Onboarding e Relaxe na Bica), servidas localmente |
 | `js/motor.js` | Simulação (sem DOM; roda também no Node) |
 | `js/interface.js` | Mapa, HUD, evolução, relatórios, fim de jogo |
+| `js/efeitos.js` | Camada de desenho sobre o mapa: rotas animadas, focos dentro dos países, noite e luzes das cidades |
+| `js/telas.js` | Momentos marcados, rede social, gráficos, replay, cartão de resultado, evolução em rede, modo história, salvar |
+| `js/som.js` | Efeitos sonoros sintetizados e camada grave que acompanha a ameaça |
 | `js/progresso.js` | Conquistas, desbloqueios e recordes (localStorage) |
 | `dados/regras.js` | **Todos os números de equilíbrio**: dificuldades, agentes, ameaça, cura, DNA |
 | `dados/caracteristicas.js` | Tabela de transmissões, sintomas e habilidades |
 | `dados/perfis.js` · `cenarios.js` · `conquistas.js` | Perfis do cientista, Cenário da Semana, conquistas |
+| `dados/mundovivo.js` | Medidas de governo, eventos mundiais, laboratórios e combinações de características |
+| `dados/narrativa.js` | Capítulos do modo história, posts da rede social e textos dos momentos marcados |
 | `dados/mundo.js` · `mundo.geo.js` | 175 países (população, clima, renda, fronteiras, portos, aeroportos) e polígonos do mapa. **Gerados**, não edite à mão |
 | `ferramentas/gerar-mundo.mjs` | Gera os dois arquivos acima a partir do Natural Earth |
 | `ferramentas/simular.mjs` | Joga partidas automáticas para conferir o equilíbrio |
