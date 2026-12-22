@@ -6,6 +6,17 @@ const P = window.PRAGA, M = P.Motor, R = P.REGRAS;
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const num = n => Math.round(n).toLocaleString('pt-BR');
+// Em telas estreitas o HUD usa números curtos: 7,19 bi · 372 mi · 12,3 mil
+const telaEstreita = () => window.innerWidth <= 760 || window.innerHeight <= 520;
+function numCurto(n) {
+  n = Math.round(n);
+  const f = (v, suf) => v.toLocaleString('pt-BR', { maximumFractionDigits: v >= 100 ? 0 : v >= 10 ? 1 : 2 }) + ' ' + suf;
+  if (n >= 1e9) return f(n / 1e9, 'bi');
+  if (n >= 1e6) return f(n / 1e6, 'mi');
+  if (n >= 1e4) return f(n / 1e3, 'mil');
+  return n.toLocaleString('pt-BR');
+}
+const numHud = n => (window.innerWidth <= 1100 || window.innerHeight <= 520) ? numCurto(n) : num(n);
 const pct = (f, casas) => (f * 100).toFixed(casas === undefined ? 0 : casas) + '%';
 
 /* =========================
@@ -159,8 +170,8 @@ window.onload = () => {
 
 function openNewsLog() {
   $('newsEntries').innerHTML = game.newsLog.length
-    ? game.newsLog.map(e => `<div style="padding:10px; border-bottom:1px solid #333"><b style="color:var(--blue)">${e.date}</b>: ${esc(e.message)}</div>`).join('')
-    : '<p style="color:#888">Nenhuma manchete ainda.</p>';
+    ? game.newsLog.map(e => `<div><b class="cor-blue">${e.date}</b> · ${esc(e.message)}</div>`).join('')
+    : '<p class="nota">Nenhuma manchete ainda.</p>';
   openModal('newsLogModal');
 }
 
@@ -177,7 +188,9 @@ function iniciarSemanal() {
 
 function goToOptimization() {
   $('startMenu').classList.remove('active');
-  $('optiScreen').classList.add('active');
+  // o aviso de tela pequena só faz sentido em tela pequena
+  if (telaEstreita()) $('optiScreen').classList.add('active');
+  else initSetup();
 }
 
 function initSetup() {
@@ -189,9 +202,9 @@ function initSetup() {
   if (game.semanal) {
     const rec = P.Progresso.carregar().semanas[game.semanal.chave];
     faixa.style.display = 'block';
-    faixa.innerHTML = `<b>CENÁRIO DA SEMANA · ${game.semanal.chave}</b><br>` +
-      game.semanal.mods.map(m => `• <b style="color:#FFF;font-family:Rajdhani,sans-serif;font-size:1rem;letter-spacing:0">${m.nome}:</b> ${m.desc}`).join('<br>') +
-      `<br><small style="color:#AAA">Nível Normal, sem perfil, mesmos sorteios para todos.${rec ? ' Seu recorde nesta semana: ' + num(rec) + ' pontos.' : ''}</small>`;
+    faixa.innerHTML = `<b class="rotulo">CENÁRIO DA SEMANA · ${game.semanal.chave}</b><br>` +
+      game.semanal.mods.map(m => `• <b>${m.nome}:</b> ${m.desc}`).join('<br>') +
+      `<br><small style="color:var(--soft)">Nível Normal, sem perfil, mesmos sorteios para todos.${rec ? ' Seu recorde nesta semana: ' + num(rec) + ' pontos.' : ''}</small>`;
   } else faixa.style.display = 'none';
 }
 
@@ -291,7 +304,10 @@ const camadaPais = {};   // iso -> camada do polígono
 const marcasHub = {};    // "ISO:tipo" -> [marcadores]
 
 function initMap() {
-  map = L.map('map', { center: [20, 0], zoom: 2.5, minZoom: 2.5, zoomSnap: 0.5, zoomControl: false, attributionControl: false, worldCopyJump: true });
+  // em tela estreita o mundo precisa de menos zoom para caber
+  const zoomBase = window.innerWidth <= 480 ? 1 : window.innerWidth <= 900 ? 1.5 : 2.5;
+  map = L.map('map', { center: [20, 0], zoom: zoomBase, minZoom: Math.min(zoomBase, 2.5), zoomSnap: 0.5, zoomControl: false, attributionControl: false, worldCopyJump: true });
+  window.addEventListener('resize', () => { map.invalidateSize(); updateHUD(); });
   // Mapa de fundo escuro. Ordem: CARTO (se houver chave) -> Esri Dark Gray (sem chave) -> só os polígonos do jogo.
   const cfg = P.CONFIG || {};
   comFundo = cfg.fundo !== 'nenhum';
@@ -330,7 +346,7 @@ function initMap() {
     onEachFeature: (f, camada) => {
       camadaPais[f.id] = camada;
       camada.on('click', e => { L.DomEvent.stopPropagation(e); selecionarPais(f.id, e.latlng); });
-      camada.bindTooltip(P.MUNDO[f.id].nome, { sticky: true, direction: 'top', className: 'rotulo-pais', opacity: 1 });
+      if (window.matchMedia('(hover: hover)').matches) camada.bindTooltip(P.MUNDO[f.id].nome, { sticky: true, direction: 'top', className: 'rotulo-pais', opacity: 1 });
     }
   }).addTo(map);
 
@@ -423,7 +439,7 @@ function selecionarPais(iso, latlng) {
     blipMarker = L.marker(ponto, { icon: L.divIcon({ className: 'bio-blip', iconSize: [15, 15] }), interactive: false }).addTo(map);
     const popupContent = `
       <div class="dispersal-box">
-        <p>Deseja iniciar a dispersão do agente ${M.artigo(c.nome)} <b>${c.nome}</b>?<br><small style="color:#AAA">${rotuloClima(c.clima)} · renda ${rotuloRenda(c.renda)} · ${num(c.pop)} hab.</small></p>
+        <p>Deseja iniciar a dispersão do agente ${M.artigo(c.nome)} <b>${c.nome}</b>?<br><small>${rotuloClima(c.clima)} · renda ${rotuloRenda(c.renda)} · ${num(c.pop)} hab.</small></p>
         <div class="dispersal-actions">
           <button class="btn-mini" onclick="confirmInfection()">SIM</button>
           <button class="btn-mini" onclick="map.closePopup()">NÃO</button>
@@ -514,14 +530,14 @@ function updateHUD() {
   const s = game.sim;
   if (!s) return;
   const inf = s.tot.infectados;
-  $('valInfected').innerText = num(inf > 0 && inf < 1 ? 1 : inf);
-  $('valCured').innerText = num(s.tot.curados);
-  $('valDead').innerText = num(s.tot.mortos);
-  $('valVax').innerText = num(s.tot.vacinados);
+  $('valInfected').innerText = numHud(inf > 0 && inf < 1 ? 1 : inf);
+  $('valCured').innerText = numHud(s.tot.curados);
+  $('valDead').innerText = numHud(s.tot.mortos);
+  $('valVax').innerText = numHud(s.tot.vacinados);
   $('valDNA').innerText = num(s.dna);
   const el = $('valThreat');
   el.innerText = R.niveis[s.nivel];
-  el.style.color = ['#FFF', '#00e676', '#ffd700', '#ff9100', '#ff1744'][s.nivel];
+  el.style.color = ['var(--ink)', 'var(--green)', 'var(--gold)', 'var(--orange)', 'var(--red)'][s.nivel];
   $('valCura').innerText = s.curaPronta ? 'PRONTA' : pct(s.cura);
   $('barCura').style.width = pct(s.cura);
   $('valVacina').innerText = s.vacinaPronta ? 'PRONTA' : pct(s.vacina);
@@ -602,7 +618,7 @@ function abrirEvolucao() {
 
 function barraAttr(rotulo, atual, alvo, max, cor) {
   const a = Math.min(100, atual / max * 100), b = Math.min(100, alvo / max * 100);
-  const seta = Math.abs(alvo - atual) > 0.05 ? ` <small style="color:#999">→ ${alvo.toFixed(0)}</small>` : '';
+  const seta = Math.abs(alvo - atual) > 0.05 ? ` <small>→ ${alvo.toFixed(0)}</small>` : '';
   return `<div class="attr-linha"><span>${rotulo}</span><div class="barra"><em style="width:${b}%;background:${cor}"></em><i style="width:${a}%;background:${cor}"></i></div><b>${atual.toFixed(1)}${seta}</b></div>`;
 }
 
@@ -612,21 +628,21 @@ function renderEvolucao() {
   const livre = a.cap - a.usado;
   const pm = M.podeMutar(s);
 
-  let html = `<h2 class="titulo" style="color:var(--blue)">EVOLUÇÃO · ${esc(s.nome.toUpperCase())}</h2>
+  let html = `<h2 class="titulo cor-blue">EVOLUÇÃO · ${esc(s.nome.toUpperCase())}</h2>
     <div class="sub">${ICONES_AGENTE[s.agenteNome]} ${s.agenteNome} — ${s.agente.regra}</div>
     <div class="evo-topo">
       <div>
         ${barraAttr('CONTÁGIO', a.c, alvo.c, 40, 'var(--red)')}
         ${barraAttr('VISIBILIDADE', a.v, alvo.v, 40, 'var(--gold)')}
-        ${barraAttr('LETALIDADE', a.l, alvo.l, 60, '#FFFFFF')}
-        <small style="color:#888">Barra clara: valor depois da incubação (${M.incubacao(s).toFixed(0)} dias).</small>
+        ${barraAttr('LETALIDADE', a.l, alvo.l, 60, 'var(--ink)')}
+        <span class="nota">Barra clara: valor depois da incubação (${M.incubacao(s).toFixed(0)} dias).</span>
       </div>
       <div class="genoma-caixa">
-        <div class="linha"><span>DNA</span><b style="color:var(--blue)">${num(s.dna)}</b></div>
-        <div class="linha"><span>GENOMA</span><b>${a.usado} / ${a.cap} <small style="color:#999">(${livre} livre)</small></b></div>
+        <div class="linha"><span>DNA</span><b class="cor-blue">${num(s.dna)}</b></div>
+        <div class="linha"><span>GENOMA</span><b>${a.usado} / ${a.cap} <small>(${livre} livre)</small></b></div>
         <div class="barra"><i style="width:${Math.min(100, a.usado / a.cap * 100)}%;background:var(--green)"></i></div>
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:12px;">
-          <small style="margin:0">Mutação forçada: derruba ${Math.round(R.mutacaoForcada.atraso * (s.agente.atraso || 1) * 100)}% da cura e da vacina. Encarece a cada uso.</small>
+        <div class="mutacao">
+          <small>Mutação forçada: derruba ${Math.round(R.mutacaoForcada.atraso * (s.agente.atraso || 1) * 100)}% da cura e da vacina. Encarece a cada uso.</small>
           <button class="btn-acao" ${pm.ok ? '' : 'disabled'} title="${pm.ok ? '' : pm.motivo}" onclick="evo('mutar')">${M.custoMutacao(s)} DNA</button>
         </div>
       </div>
@@ -634,8 +650,8 @@ function renderEvolucao() {
 
   if (s.oferta) {
     const o = T[s.oferta.id], po = M.podeEvoluir(s, o.id);
-    html += `<div class="oferta-faixa"><div><b>OFERTA DO LABORATÓRIO</b> — ${o.nome} com ${Math.round(M.descontoOferta(s) * 100)}% de desconto.<br>
-      <small style="color:#BBB">Você está há ${s.diasParado} dias sem evoluir. O desconto cresce com o tempo parado e com o avanço da cura, e some quando você evoluir qualquer coisa.</small></div>
+    html += `<div class="oferta-faixa"><div><b class="rotulo">OFERTA DO LABORATÓRIO</b> — ${o.nome} com ${Math.round(M.descontoOferta(s) * 100)}% de desconto.
+      <small>Você está há ${s.diasParado} dias sem evoluir. O desconto cresce com o tempo parado e com o avanço da cura, e some quando você evoluir qualquer coisa.</small></div>
       <button class="btn-acao" ${po.ok ? '' : 'disabled'} title="${po.ok ? '' : po.motivo}" onclick="evo('evoluir','${o.id}')">${M.custo(s, o.id)} DNA</button></div>`;
   }
 
@@ -710,7 +726,7 @@ function relatorioPais(iso) {
   const apt = M.aptidao(s, c);
   const vizinhos = c.vizinhos.map(v => {
     const n = s.paises[v];
-    const cor = n.colapso >= 3 ? '#777' : n.infectados > 0 ? 'var(--red)' : n.jaInfectado ? 'var(--gold)' : '#CCC';
+    const cor = n.colapso >= 3 ? 'var(--mute)' : n.infectados > 0 ? 'var(--red)' : n.jaInfectado ? 'var(--gold)' : 'var(--ink)';
     return `<a href="#" style="color:${cor}" onclick="verPais('${v}');return false;">${n.nome}</a>`;
   }).join(', ') || 'nenhum (ilha)';
   const status = c.colapso >= 3 ? 'Sem sobreviventes' : c.colapso === 2 ? 'Governo em colapso' : c.colapso === 1 ? 'Saúde em colapso' : c.infectados > 0 ? 'Surto ativo' : c.jaInfectado ? 'Surto encerrado' : 'Sem casos';
@@ -733,7 +749,7 @@ function relatorioPais(iso) {
       <div><span>FRONTEIRA TERRESTRE</span>${situacaoRota(c.vizinhos.length > 0, c.fronteiraAberta)}</div>
     </div>
     <p style="line-height:1.5"><b>Vizinhos:</b> ${vizinhos}</p>
-    <p style="color:#888; margin-top:10px; font-size:0.9rem">Aptidão: quanto do crescimento normal o agente consegue neste clima e nível de renda. Habilidades de adaptação aumentam esse valor.</p>`;
+    <p class="nota" style="margin-top:var(--sp-3)">Aptidão: quanto do crescimento normal o agente consegue neste clima e nível de renda. Habilidades de adaptação aumentam esse valor.</p>`;
 }
 
 function verPais(iso) {
@@ -747,7 +763,7 @@ function relatorioMundo() {
   const limpos = s.lista.length - ativos.length;
   const fechA = s.lista.filter(c => c.temAeroporto && !c.aeroportoAberto).length, totA = s.lista.filter(c => c.temAeroporto).length;
   const fechP = s.lista.filter(c => c.temPorto && !c.portoAberto).length, totP = s.lista.filter(c => c.temPorto).length;
-  const linhas = ativos.slice(0, 40).map(c => `<tr class="clicavel" onclick="verPais('${c.iso}')"><td>${c.nome}</td><td style="color:var(--red)">${num(c.infectados)}</td><td>${pct(c.infectados / c.pop)}</td><td>${num(c.mortos)}</td><td>${c.aeroportoAberto || !c.temAeroporto ? '' : '✈️✕ '}${c.portoAberto || !c.temPorto ? '' : '⚓✕ '}${c.fronteiraAberta ? '' : '🚧'}</td></tr>`).join('');
+  const linhas = ativos.slice(0, 40).map(c => `<tr class="clicavel" onclick="verPais('${c.iso}')"><td>${c.nome}</td><td class="cor-red">${numHud(c.infectados)}</td><td>${pct(c.infectados / c.pop)}</td><td>${numHud(c.mortos)}</td><td class="col-extra">${c.aeroportoAberto || !c.temAeroporto ? '' : '✈️✕ '}${c.portoAberto || !c.temPorto ? '' : '⚓✕ '}${c.fronteiraAberta ? '' : '🚧'}</td></tr>`).join('');
   return `<h2 class="titulo" style="color:var(--red)">PANORAMA GLOBAL</h2>
     <div class="sub">Dia ${Math.floor(s.dia)} · ${dataCurta(dataDoJogo())}${s.cenario ? ' · Cenário ' + s.cenario.chave : ''}</div>
     <div class="ficha">
@@ -760,8 +776,8 @@ function relatorioMundo() {
       <div><span>CURA</span><b style="color:var(--green)">${s.curaPronta ? 'em distribuição' : pct(s.cura, 1)}</b></div>
       <div><span>VACINA</span><b style="color:var(--blue)">${s.vacinaPronta ? 'em distribuição' : pct(s.vacina, 1)}</b></div>
     </div>
-    ${ativos.length ? `<table class="tabela"><tr><th>PAÍS</th><th>INFECTADOS</th><th>%</th><th>MORTOS</th><th>ROTAS</th></tr>${linhas}</table>` : '<p style="color:#888">Nenhum país atingido ainda. Clique em um país no mapa para começar.</p>'}
-    ${ativos.length > 40 ? `<p style="color:#888; margin-top:8px">Mostrando os 40 países com mais infectados.</p>` : ''}`;
+    ${ativos.length ? `<div class="tabela-rolo"><table class="tabela"><tr><th>PAÍS</th><th>INFECTADOS</th><th>%</th><th>MORTOS</th><th class="col-extra">ROTAS</th></tr>${linhas}</table></div>` : '<p class="nota">Nenhum país atingido ainda. Toque em um país no mapa para começar.</p>'}
+    ${ativos.length > 40 ? `<p class="nota" style="margin-top:var(--sp-2)">Mostrando os 40 países com mais infectados.</p>` : ''}`;
 }
 
 /* =========================
@@ -772,10 +788,10 @@ function abrirConquistas() {
   const lista = P.CONQUISTAS.map(c => {
     const feita = !!d.conquistas[c.id], lib = P.Progresso.oQueLibera(c.id);
     return `<div class="conq ${feita ? 'feita' : ''}"><span class="marca">${feita ? '✅' : '⬜'}</span><b>${c.nome}</b>
-      <small>${c.desc}${lib ? ` <span class="libera">Libera ${lib}.</span>` : ''}${feita ? ` <span style="color:#666">(${d.conquistas[c.id]})</span>` : ''}</small></div>`;
+      <small>${c.desc}${lib ? ` <span class="libera">Libera ${lib}.</span>` : ''}${feita ? ` <span style="color:var(--mute)">(${d.conquistas[c.id]})</span>` : ''}</small></div>`;
   }).join('');
   const feitas = Object.keys(d.conquistas).length;
-  $('conquistasConteudo').innerHTML = `<h2 class="titulo" style="color:var(--gold)">CONQUISTAS</h2>
+  $('conquistasConteudo').innerHTML = `<h2 class="titulo cor-gold">CONQUISTAS</h2>
     <div class="sub">${feitas} de ${P.CONQUISTAS.length} · ${d.partidas} partidas · ${d.vitorias} vitórias · recorde ${num(d.recorde)} pontos</div>
     ${lista}
     <div style="text-align:center">
@@ -804,8 +820,8 @@ function fimDeJogo() {
   }[r.motivo];
 
   $('fimConteudo').innerHTML = `<div class="fim-titulo" style="color:${textos[1]}">${textos[0]}</div>
-    <p style="font-size:1.15rem; line-height:1.5; color:#EEE">${textos[2]}</p>
-    <div class="ficha" style="text-align:left">
+    <p class="texto">${textos[2]}</p>
+    <div class="ficha">
       <div><span>PONTOS</span><b style="color:var(--gold)">${num(r.pontos)}${recorde ? ' · RECORDE' : ''}</b></div>
       <div><span>DURAÇÃO</span><b>${Math.floor(r.dia)} dias</b></div>
       <div><span>MORTOS</span><b>${num(r.mortos)} <small>(${pct(r.mortos / r.popTotal, 1)})</small></b></div>
@@ -815,13 +831,13 @@ function fimDeJogo() {
       <div><span>CURADOS</span><b>${num(r.curados)}</b></div>
       <div><span>VACINADOS</span><b>${num(r.vacinados)}</b></div>
     </div>
-    ${novas.length ? `<div style="text-align:left; margin-top:6px"><b style="color:var(--gold); font-family:Orbitron; font-size:0.75rem; letter-spacing:1px">NOVAS CONQUISTAS</b>${novas.map(c => {
+    ${novas.length ? `<div><b class="secao-rotulo">NOVAS CONQUISTAS</b>${novas.map(c => {
       const lib = P.Progresso.oQueLibera(c.id);
       return `<div class="conq feita"><span class="marca">✅</span><b>${c.nome}</b><small>${c.desc}${lib ? ` <span class="libera">Liberou ${lib}.</span>` : ''}</small></div>`;
     }).join('')}</div>` : ''}
-    <div style="margin-top:22px">
+    <div class="fim-botoes">
       <button class="btn-main" onclick="location.reload()">Jogar de novo</button>
-      <button class="btn-main" onclick="closeModal()">Ver o mapa</button>
+      <button class="btn-main sec" onclick="closeModal()">Ver o mapa</button>
     </div>`;
   openModal('fimModal');
 }

@@ -9,7 +9,8 @@ Não precisa de build. Abra `index.html` num servidor estático qualquer (Vercel
 | Caminho | O que é |
 |---|---|
 | `index.html` | Telas e painéis |
-| `css/praga.css` | Estilos |
+| `css/praga.css` | Estilos: tokens de cor, tipografia e espaçamento no topo; regras de telas pequenas no fim |
+| `fontes/` | Inter e Outfit (as mesmas dos apps Pacer, Onboarding e Relaxe na Bica), servidas localmente |
 | `js/motor.js` | Simulação (sem DOM; roda também no Node) |
 | `js/interface.js` | Mapa, HUD, evolução, relatórios, fim de jogo |
 | `js/progresso.js` | Conquistas, desbloqueios e recordes (localStorage) |
